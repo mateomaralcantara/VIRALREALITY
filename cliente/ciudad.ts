@@ -2,11 +2,12 @@
 import * as Phaser from 'phaser';
 import type { Id } from '../spec/contratos.ts';
 import type { Persona } from '../servidor/red.ts';
+import { animar, GESTOS, PASOS } from './movimiento.ts';
 import { cuerpo, escenario, LUGARES } from './textos.ts';
 
 const FUENTE = '"Archivo Variable", Arial, sans-serif', ROJO = 0xe23d28;
 /** La cámara de los escenarios: mira al frente desde 1,55 m y a cada metro de distancia abarca 0,643 m de alto. */
-const PROPORCION = 1.6, OJOS = 1.55, ESTATURA = 1.75, ABARCA = 0.643, HORIZONTE = 0.508, CERCA = 6.5, LEJOS = 7.9;
+const PROPORCION = 1.6, OJOS = 1.55, ESTATURA = 1.75, ABARCA = 0.643, HORIZONTE = 0.508, CERCA = 6.5, LEJOS = 7.9, ENTRADA = 9.2, METROS_POR_SEGUNDO = 1.25;
 const pies = (d: number) => HORIZONTE + OJOS / (ABARCA * d), talla = (d: number) => ESTATURA / (ABARCA * d);
 /** Luz que reciben las personas, de día y de noche, y cuánto se reflejan en el suelo. */
 const LUZ: Record<string, [dia: number, noche: number, reflejo: number]> = {
@@ -20,10 +21,11 @@ const mezclar = (a: number, b: number, t: number) => {
 };
 
 export interface EstadoCiudad { lugarId: Id; presentes: Id[]; personas: ReadonlyMap<Id, Persona>; yo: Id; elegida: Id | null; tick: number }
-export interface Ciudad { actualizar(e: EstadoCiudad): void; decir(id: Id, texto: string): void; destruir(): void }
+export interface Ciudad { actualizar(e: EstadoCiudad): void; empezar(id: Id, texto: string): void; terminar(id: Id): void; cine(si: boolean): void; destruir(): void }
 interface Actor {
   id: Id; caja: Phaser.GameObjects.Container; suelo: Phaser.GameObjects.Graphics; nombre: Phaser.GameObjects.Text;
   foto: Phaser.GameObjects.Image | null; reflejo: Phaser.GameObjects.Image | null; orden: number; alto: number; globo: Phaser.GameObjects.Container | null;
+  cabe: boolean; habla: boolean; anda: boolean; desde: number; d: number;
 }
 
 export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void): Promise<Ciudad> {
@@ -31,7 +33,7 @@ export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void):
   const quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Las fotos necesitan los píxeles reales de la pantalla; más de dos por punto no se aprecian.
   const nitidez = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
-  let escena: Phaser.Scene | null = null, estado: EstadoCiudad | null = null, donde = '', oscuridad = 0;
+  let escena: Phaser.Scene | null = null, estado: EstadoCiudad | null = null, donde = '', oscuridad = 0, cine = false, plano = 0;
   let fondo: { dia: Phaser.GameObjects.Image; noche: Phaser.GameObjects.Image } | null = null;
   const actores = new Map<Id, Actor>();
 
@@ -68,8 +70,13 @@ export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void):
   function vestir(s: Phaser.Scene, a: Actor, p: Persona) {
     traer(s, p.retrato, cuerpo(p.retrato), () => {
       if (!a.caja.active || a.foto) return;
-      a.reflejo = s.add.image(0, 0, p.retrato).setOrigin(0.5, 1).setFlipY(true).setAlpha(LUZ[donde]![2]);
-      a.foto = s.add.image(0, 0, p.retrato).setOrigin(0.5, 1);
+      const clave = `${p.retrato}-vivo`;
+      if (!s.textures.exists(clave)) {
+        const h = animar(s.textures.get(p.retrato).getSourceImage() as HTMLImageElement), t = s.textures.addCanvas(clave, h.lienzo)!;
+        for (let i = 0; i < h.total; i++) t.add(String(i), 0, i * h.ancho, 0, h.ancho, h.alto);
+      }
+      a.reflejo = s.add.image(0, 0, clave, '0').setOrigin(0.5, 1).setFlipY(true).setAlpha(LUZ[donde]![2]);
+      a.foto = s.add.image(0, 0, clave, '0').setOrigin(0.5, 1);
       a.caja.addAt(a.reflejo, 1); a.caja.addAt(a.foto, 2); medir(a); iluminar(a);
     });
   }
@@ -94,26 +101,35 @@ export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void):
     for (const a of [...actores.values()].sort((x, y) => x.orden - y.orden)) {
       const lado = Math.ceil(a.orden / 2) * (a.orden % 2 ? -1 : 1), corr = n % 2 ? 0 : 0.5, d = Math.abs(lado) % 2 ? LEJOS : CERCA;
       const x = c.x + ((lado + corr) * paso * c.H) / ABARCA, y = c.y + pies(d) * c.H, alto = talla(d) * c.H, nueva = !a.alto;
-      a.caja.setDepth(d === CERCA ? 12 : 10); a.caja.y = y;
+      if (!a.habla) a.caja.setDepth(d === CERCA ? 12 : 10);
       if (a.alto !== alto) { a.alto = alto; medir(a); }
       // En pantallas estrechas y con mucha gente, los nombres de atrás no caben: siguen en la lista del panel.
-      a.nombre.setVisible(d === CERCA || (2 * paso * c.H) / ABARCA > 104 * nitidez);
+      a.cabe = d === CERCA || (2 * paso * c.H) / ABARCA > 104 * nitidez; a.nombre.setVisible(a.cabe && !cine);
       escena!.tweens.killTweensOf(a.caja);
-      if (deGolpe || quieto) { a.caja.setX(x).setAlpha(1); continue; }
-      if (nueva) { a.caja.x = x + (a.orden % 2 ? -1 : 1) * c.w * 0.3; a.caja.setAlpha(0); }
-      escena!.tweens.add({ targets: a.caja, x, alpha: 1, duration: nueva ? 1100 : 600, ease: 'Sine.easeOut' });
+      if (deGolpe || quieto) { a.d = d; a.anda = false; a.caja.setPosition(x, y).setScale(1).setAlpha(1); continue; }
+      // Quien llega se acerca andando desde el fondo; quien ya está, camina hasta su nuevo sitio.
+      if (nueva) { a.caja.setPosition(x + (a.orden % 2 ? -1 : 1) * alto * 0.7, c.y + pies(ENTRADA) * c.H).setAlpha(0).setScale(d / ENTRADA); }
+      else if (Math.abs(a.caja.x - x) < alto * 0.03 && Math.abs(a.caja.y - y) < 2) { a.anda = false; a.caja.setPosition(x, y).setScale(1).setAlpha(1); a.d = d; continue; }
+      else a.caja.setScale(talla(a.d) / talla(d) * a.caja.scale);
+      const metros = Math.hypot(((a.caja.x - x) / alto) * ESTATURA, (nueva ? ENTRADA : a.d) - d); a.d = d;
+      if (!a.anda) a.desde = escena!.time.now;
+      a.anda = true;
+      const duration = Phaser.Math.Clamp((metros / METROS_POR_SEGUNDO) * 1000, 500, 3200);
+      escena!.tweens.add({ targets: a.caja, alpha: 1, duration: Math.min(400, duration) });
+      escena!.tweens.add({ targets: a.caja, x, y, scale: 1, duration, ease: 'Sine.easeInOut', onComplete: () => { a.anda = false; } });
     }
   }
 
   function pintar(e: EstadoCiudad) {
     const s = escena!, cambia = donde !== e.lugarId, h = (e.tick % 1440) / 60;
     oscuridad = h < 5 || h >= 21 ? 1 : h < 8 ? (8 - h) / 3 : h < 18 ? 0 : (h - 18) / 3;
-    if (cambia) llegar(s, e.lugarId);
+    if (cambia) { llegar(s, e.lugarId); enfocar(null, 1); }
     fondo?.noche.setAlpha(oscuridad);
     let mueve = cambia;
     for (const [id, a] of actores) if (!e.presentes.includes(id)) {
       actores.delete(id); mueve = true; s.tweens.killTweensOf(a.caja);
-      s.tweens.add({ targets: a.caja, x: a.caja.x + (a.caja.x < s.scale.width / 2 ? -1 : 1) * s.scale.width * 0.3, alpha: 0, duration: quieto ? 1 : 900, onComplete: () => a.caja.destroy() });
+      s.tweens.add({ targets: a.caja, x: a.caja.x + (a.caja.x < s.scale.width / 2 ? -1 : 1) * s.scale.width * 0.3, alpha: 0, duration: quieto ? 1 : 1500, onComplete: () => a.caja.destroy() });
+      a.anda = !quieto; a.desde = s.time.now; saliendo.add(a); a.caja.once('destroy', () => saliendo.delete(a));
     }
     for (const id of [e.yo, ...e.presentes.filter((p) => p !== e.yo)]) {
       const p = e.personas.get(id);
@@ -124,11 +140,29 @@ export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void):
       const caja = s.add.container(0, 0, [suelo, nombre]).setSize(10, 10);
       caja.setInteractive({ hitArea: new Phaser.Geom.Rectangle(0, 0, 10, 10), hitAreaCallback: Phaser.Geom.Rectangle.Contains, useHandCursor: id !== e.yo });
       if (id !== e.yo) caja.on('pointerup', () => alTocar(id));
-      const a: Actor = { id, caja, suelo, nombre, foto: null, reflejo: null, orden: 0, alto: 0, globo: null };
+      const a: Actor = { id, caja, suelo, nombre, foto: null, reflejo: null, orden: 0, alto: 0, globo: null, cabe: true, habla: false, anda: false, desde: 0, d: LEJOS };
       actores.set(id, a); vestir(s, a, p); mueve = true;
     }
     if (mueve) { let i = 0; for (const a of actores.values()) a.orden = i++; colocar(cambia); }
     for (const a of actores.values()) { iluminar(a); if (a.alto) medirMarca(a, e.elegida === a.id); }
+  }
+  const saliendo = new Set<Actor>();
+  /** Elige el fotograma de cada persona: andar, hablar o estar. */
+  function animarTodos() {
+    const t = escena!.time.now;
+    for (const a of [...actores.values(), ...saliendo]) {
+      if (!a.foto || !a.reflejo) continue;
+      const f = quieto ? 0 : a.anda ? 1 + (Math.floor((t - a.desde) / 85) % PASOS) : a.habla ? 1 + PASOS + (Math.floor((t - a.desde) / 130) % GESTOS) : 0;
+      if (a.foto.frame.name !== String(f)) { a.foto.setFrame(String(f), false, false); a.reflejo.setFrame(String(f), false, false); }
+      a.foto.y = a.alto * (0.008 - (a.anda ? Math.abs(Math.sin(((t - a.desde) / (85 * PASOS)) * 2 * Math.PI)) * 0.009 : 0));
+    }
+  }
+  /** Primer plano de alguien o, sin nadie, plano general. */
+  function enfocar(a: Actor | null, ms = 1100) {
+    const s = escena!, w = s.scale.width, h = s.scale.height, z = a ? (w < h ? 1.7 : 1.9) : 1, cam = s.cameras.main;
+    const x = Phaser.Math.Clamp(a?.caja.x ?? w / 2, w / 2 / z, w - w / 2 / z), y = Phaser.Math.Clamp(a ? a.caja.y - a.alto * 0.74 : h / 2, h / 2 / z, h - h / 2 / z);
+    if (quieto) { cam.setZoom(z).centerOn(x, y); return; }
+    cam.pan(x, y, ms, 'Sine.easeInOut', true); cam.zoomTo(z, ms, 'Sine.easeInOut', true);
   }
   const marcada = new WeakMap<Actor, boolean>();
   const medirMarca = (a: Actor, si: boolean) => { if (marcada.get(a) !== si) { marcada.set(a, si); medir(a); } };
@@ -139,7 +173,19 @@ export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void):
     scene: {
       create(this: Phaser.Scene) {
         escena = this; if (estado) pintar(estado);
-        this.scale.on('resize', () => { if (fondo) { encajar(fondo.dia); encajar(fondo.noche); } colocar(true); });
+        this.events.on('update', animarTodos);
+        // Nadie se queda clavado: de vez en cuando dos personas cambian de sitio andando.
+        if (!quieto) this.time.addEvent({ delay: 9000, loop: true, callback: () => {
+          const xs = [...actores.values()].filter((a) => a.id !== estado?.yo && !a.anda && !a.habla && a.id !== estado?.elegida);
+          if (xs.length < 2) return;
+          const [p, q] = Phaser.Utils.Array.Shuffle(xs) as [Actor, Actor]; [p.orden, q.orden] = [q.orden, p.orden]; colocar(false);
+        } });
+        // En modo cine, cuando nadie habla, el plano cambia solo.
+        this.time.addEvent({ delay: 6500, loop: true, callback: () => {
+          const xs = [...actores.values()]; if (!cine || xs.some((a) => a.habla)) return;
+          enfocar(plano++ % 2 ? null : Phaser.Utils.Array.GetRandom(xs) ?? null, 2600);
+        } });
+        this.scale.on('resize', () => { if (fondo) { encajar(fondo.dia); encajar(fondo.noche); } colocar(true); this.cameras.main.setSize(this.scale.width, this.scale.height); enfocar(cine ? [...actores.values()].find((a) => a.habla) ?? null : null, 1); });
         // El resto de lugares se descarga con calma para que moverse sea inmediato.
         this.time.delayedCall(4000, () => { for (const l of Object.keys(LUGARES)) for (const luz of ['dia', 'noche'] as const) traer(this, `${l}-${luz}`, escenario(l, luz), () => {}); });
       },
@@ -149,15 +195,24 @@ export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void):
   mide.observe(raiz);
   return {
     actualizar(e) { estado = e; if (escena) pintar(e); },
-    decir(id, texto) {
+    empezar(id, texto) {
       const a = actores.get(id), s = escena;
       if (!a || !s) return;
-      a.globo?.destroy();
+      a.globo?.destroy(); a.globo = null; a.habla = true; if (!a.anda) a.desde = s.time.now;
+      if (cine) { enfocar(a); return; }
       const z = nitidez, t = s.add.text(0, 0, texto.length > 90 ? `${texto.slice(0, 88)}…` : texto, { fontFamily: FUENTE, fontSize: `${14 * z}px`, color: '#0c2228', wordWrap: { width: 180 * z }, align: 'center' }).setOrigin(0.5, 1);
       const f = s.add.graphics(); f.fillStyle(0xffffff).fillRoundedRect(-t.width / 2 - 11 * z, -t.height - 9 * z, t.width + 22 * z, t.height + 18 * z, 10 * z).fillTriangle(-8 * z, 8 * z, 8 * z, 8 * z, 0, 19 * z);
-      const globo = s.add.container(0, -a.alto - 20 * z, [f, t]), antes = a.caja.depth;
+      const globo = s.add.container(0, -a.alto - 20 * z, [f, t]);
       a.caja.add(globo).setDepth(20); a.globo = globo;
-      s.time.delayedCall(5500, () => { if (a.globo === globo) { a.globo = null; if (a.caja.active) a.caja.setDepth(antes === 20 ? 12 : antes); } globo.destroy(); });
+    },
+    terminar(id) {
+      const a = actores.get(id); if (!a) return;
+      a.habla = false; a.globo?.destroy(); a.globo = null; a.caja.setDepth(a.d === CERCA ? 12 : 10);
+    },
+    cine(si) {
+      cine = si; if (!escena) return;
+      for (const a of actores.values()) { a.nombre.setVisible(a.cabe && !si); if (si) { a.globo?.destroy(); a.globo = null; } }
+      const h = [...actores.values()].find((a) => a.habla); enfocar(si ? h ?? null : null);
     },
     destruir() { mide.disconnect(); juego.destroy(true); },
   };

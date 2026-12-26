@@ -68,7 +68,7 @@ Los personajes son las cuarenta apariencias realistas de [docs/13-ELENCO.md](doc
 
 - Salir de la sesión, borrar las cookies o cambiar de navegador hace perder el personaje: aún no hay cuentas con correo.
 - La mayoría de edad es una declaración, no una verificación.
-- Los personajes automáticos contestan preguntas, pero no conversan.
+- Los personajes automáticos conversan con frases preparadas y sus propios recuerdos, sin IA. Los labios no se mueven: hace falta un motor de vídeo ([docs/15-CINE.md](docs/15-CINE.md)).
 - Los mensajes retenidos por contener datos de contacto no tienen todavía panel de revisión.
 - `cine.autorizar` está definido, pero no implementado.
 

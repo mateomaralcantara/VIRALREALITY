@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Comandos, Id, Resultado } from '../spec/contratos.ts';
 import type { Ciudad } from './ciudad.ts';
+import { crearHabla, hayVoces, type Frase, type Habla } from './voz.ts';
 import { leerTienda, pedir, usarTienda } from './conexion.ts';
 import { Caso } from './caso.tsx';
 import { claveFinal, de, preguntasPendientes, recuerdos, siguientePaso, type Mundo, type Zona } from './estado.ts';
 import { Privado } from './privado.tsx';
+import { apariencia } from '../motores/elenco.ts';
 import { en, ESTADO, frase, hora, INCIDENTE, LUGARES, PREGUNTA, profesion, RASGO, RECHAZO, rostro } from './textos.ts';
 
 export type Pedir = <K extends keyof Comandos>(tipo: K, datos: Comandos[K], logrado?: string) => Promise<Resultado>;
@@ -40,6 +42,11 @@ export function Juego({ mundo: m, practica, alSalir }: { mundo: Mundo; practica:
   const props = { m, hacer, nombre };
   const presente = elegida && v.presentes.includes(elegida) ? elegida : null;
 
+  const [sonido, setSonido] = useState(() => localStorage.getItem('voces') !== 'no'), [cine, setCine] = useState(false), [subtitulo, setSubtitulo] = useState<Frase | null>(null);
+  useEffect(() => { try { localStorage.setItem('voces', sonido ? 'si' : 'no'); } catch { /* sin almacenamiento */ } }, [sonido]);
+  useEffect(() => { if (!cine) return; const f = (e: KeyboardEvent) => { if (e.key === 'Escape') setCine(false); }; addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, [cine]);
+  const alternarSonido = () => { if (!sonido && !hayVoces()) avisar('Este equipo no tiene voces en español instaladas. Verás los diálogos escritos.'); setSonido(!sonido); };
+
   const lugares = useRef<HTMLElement>(null);
   useEffect(() => { const n = lugares.current, b = n?.querySelector<HTMLElement>('[aria-current]'); if (n && b) n.scrollTo({ left: b.offsetLeft - (n.clientWidth - b.offsetWidth) / 2 }); }, [v.yo.lugarId]);
 
@@ -60,13 +67,15 @@ export function Juego({ mundo: m, practica, alSalir }: { mundo: Mundo; practica:
 
   const pestanas: [Zona, string, boolean][] = [['aqui', 'Aquí', preguntasPendientes(m, respondidas).length > 0], ['caso', 'Expediente', v.juradoPendiente.length > 0], ['privado', 'Privado', m.privado.oferta]];
   return (
-    <div className="juego">
+    <div className={cine ? 'juego cine' : 'juego'}>
       <header>
         <strong className="marca">VIRALREALITY</strong><span className="hora">{hora(tick, v.tickInicial)}</span>
         <Cara p={m.personas.get(v.yo.id)} /><span className="quien">{v.yo.nombre}, {profesion(v.yo.profesion).toLowerCase()}</span><button className="liso" onClick={() => { if (confirm('Si sales, tu personaje deja la ciudad y no podrás volver con él. Si solo quieres parar un rato, cierra la ventana. ¿Salir?')) alSalir(); }}>Salir</button>
       </header>
       <section className="escena" aria-label="Ciudad">
-        <Lienzo m={m} tick={tick} elegida={presente} alTocar={(id) => { setElegida(id); setZona('aqui'); }} />
+        <Lienzo m={m} tick={tick} elegida={presente} alTocar={(id) => { setElegida(id); setZona('aqui'); }} sonido={sonido} cine={cine} alHablar={setSubtitulo} />
+        <div className="mandos"><button aria-pressed={sonido} onClick={alternarSonido}>{sonido ? 'Voces activadas' : 'Voces apagadas'}</button><button aria-pressed={cine} onClick={() => setCine(!cine)}>{cine ? 'Salir del cine' : 'Modo cine'}</button></div>
+        {cine && <p className="subtitulo">{subtitulo && <><b>{nombre(subtitulo.id)}</b>{subtitulo.texto}</>}</p>}
         <nav ref={lugares} aria-label="Lugares">{['comisaria', 'juzgado', 'plaza', 'museo', 'cafe', 'laboratorio'].map((l) => (
           <button key={l} aria-current={l === v.yo.lugarId ? 'location' : undefined} className={v.casos.some((k) => k.lugarId === l && !k.estado.startsWith('cerrado')) ? 'conCaso' : ''}
             onClick={() => { if (l !== v.yo.lugarId) void hacer('mundo.mover', { lugarId: l }); }}>{LUGARES[l]!.nombre}</button>))}</nav>
@@ -88,10 +97,19 @@ export function Juego({ mundo: m, practica, alSalir }: { mundo: Mundo; practica:
   );
 }
 
-function Lienzo({ m, tick, elegida, alTocar }: { m: Mundo; tick: number; elegida: Id | null; alTocar(id: Id): void }) {
+function Lienzo({ m, tick, elegida, alTocar, sonido, cine, alHablar }: { m: Mundo; tick: number; elegida: Id | null; alTocar(id: Id): void; sonido: boolean; cine: boolean; alHablar(f: Frase | null): void }) {
   const caja = useRef<HTMLDivElement>(null), ciudad = useRef<Ciudad | null>(null), [lista, setLista] = useState(false), [fallo, setFallo] = useState(false);
   const toque = useRef(alTocar); toque.current = alTocar;
-  const dicho = useRef(-1);
+  const presentes = useRef(m.vista.presentes); presentes.current = m.vista.presentes;
+  const dicho = useRef(-1), habla = useRef<Habla | null>(null);
+  useEffect(() => {
+    habla.current = crearHabla({ vigente: (id) => presentes.current.includes(id), empieza: (f) => { ciudad.current?.empezar(f.id, f.texto); alHablar(f); }, termina: (f) => { ciudad.current?.terminar(f.id); alHablar(null); } });
+    return () => habla.current?.callar();
+  }, []);
+  useEffect(() => { habla.current?.sonido(sonido); }, [sonido]);
+  useEffect(() => { ciudad.current?.cine(cine); }, [cine, lista]);
+  const lugar = m.vista.yo.lugarId;
+  useEffect(() => { habla.current?.callar(); }, [lugar]);
   useEffect(() => {
     let viva = true;
     import('./ciudad.ts').then((x) => (viva ? x.crearCiudad(caja.current!, (id) => toque.current(id)) : null))
@@ -106,9 +124,10 @@ function Lienzo({ m, tick, elegida, alTocar }: { m: Mundo; tick: number; elegida
     if (!lista) return;
     const antes = dicho.current; dicho.current = m.eventos.at(-1)?.seq ?? 0;
     if (antes < 0) return;
+    const hablar = (id: Id, texto: string) => { const p = m.personas.get(id); if (p && v.presentes.includes(id)) habla.current?.decir({ id, retrato: p.retrato, edad: apariencia(p.retrato)?.edad ?? 35, texto }); };
     for (const e of m.eventos) if (e.seq > antes && e.actorId) {
-      if (e.tipo === 'social.dicho' && e.texto) ciudad.current?.decir(e.actorId, e.texto);
-      if (e.tipo === 'investigacion.preguntado') ciudad.current?.decir(e.actorId, PREGUNTA[(e.datos as { pregunta: 'donde_estabas' }).pregunta]);
+      if (e.tipo === 'social.dicho' && e.texto) hablar(e.actorId, e.texto);
+      if (e.tipo === 'investigacion.preguntado') hablar(e.actorId, PREGUNTA[(e.datos as { pregunta: 'donde_estabas' }).pregunta]);
     }
   }, [m, lista]);
   return <div className="lienzo" ref={caja}>{!lista && <p className="cargando">{fallo ? 'No se pudo dibujar la ciudad. Puedes jugar desde el panel.' : 'Dibujando la ciudad…'}</p>}</div>;
@@ -147,7 +166,7 @@ function Aqui({ m, hacer, nombre, elegida, elegir, respondidas, responder, pract
     {charla.length > 0 && <ol className="charla">{charla.map((e) => <li key={e.id}><b>{nombre(e.actorId)}</b>{e.audiencia === 'personajes' && <em> en privado</em>}: {e.texto ?? <em>mensaje retenido para revisión</em>}</li>)}<li ref={fin} className="fin" /></ol>}
     <form className="decir" onSubmit={decir}><label className="oculto" htmlFor="decir">{elegida ? `Decir a ${nombre(elegida)}` : 'Decir a todos'}</label>
       <input id="decir" value={texto} maxLength={500} autoComplete="off" onChange={(e) => setTexto(e.target.value)} placeholder={elegida ? `Solo a ${nombre(elegida)}` : 'A todos los presentes'} /><button>Decir</button></form>
-    {practica && <p className="nota">Los personajes que maneja el juego no conversan, pero sí contestan a las preguntas de la investigación.</p>}
+    {practica && <p className="nota">Los personajes que maneja el juego contestan con lo que vieron. Prueba a preguntarles «¿A quién has visto?» o por alguien por su nombre.</p>}
     <Recuerdos m={m} nombre={nombre} />
   </>;
 }

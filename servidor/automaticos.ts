@@ -2,6 +2,7 @@
 // Actúan por el mismo bus que las personas y solo leen lo que `eventosDe`, `vista` y el directorio les muestran.
 import { randomUUID } from 'node:crypto';
 import type { Afirmacion, Comandos, Eventos, Id, Profesion } from '../spec/contratos.ts';
+import { hablar, nombrado } from '../motores/dialogo.ts';
 import { apariencia } from '../motores/elenco.ts';
 import { COSTO_ENCUBRIR } from '../motores/reglas.ts';
 import { tick, type Pool, type Reloj } from './base.ts';
@@ -36,6 +37,44 @@ export async function crearAutomaticos(o: { juego: Pool; bus: Bus; verdad: Verda
   /** Verdadero cuando `clave` lleva sin cambiar el tiempo dado, en segundos reales: da margen a las personas. */
   const reposa = (clave: string, ms: number) => { const t = vistoDesde.get(clave); if (t === undefined) { vistoDesde.set(clave, Date.now()); return false; } return Date.now() - t >= ms; };
 
+  // Conversación: solo cuando hay una persona delante que pueda oírla.
+  const turnoDe = new Map<Id, { seq: number; habla: Id }>(), ultimaCharla = new Map<Id, number>();
+  type Leidos = Awaited<ReturnType<Lector['leer']>>['eventos'];
+  async function conversar(yo: Id, v: NonNullable<Awaited<ReturnType<Bus['vista']>>>, eventos: Leidos): Promise<boolean> {
+    const vivos = conectados(), lugar = v.yo.lugarId;
+    if (!v.presentes.some((p) => vivos.has(p) && !ids.includes(p))) return false;
+    const dichos = eventos.filter((e) => e.tipo === 'social.dicho' && e.lugarId === lugar && e.texto), ult = dichos.at(-1);
+    const fichas = new Map((await bus.directorio()).map((f) => [f.id, f])), nombre = (id: Id | undefined) => fichas.get(id ?? '')?.nombre ?? 'alguien';
+    const pendiente = ult && ult.actorId !== yo && ult.actorId && v.presentes.includes(ult.actorId) && !vistoDesde.has(`oido:${yo}:${ult.id}`) ? ult : null;
+    let oido: { de: string; texto: string } | null = null, privado = false;
+    if (pendiente) {
+      const persona = !ids.includes(pendiente.actorId!); privado = pendiente.audiencia === 'personajes';
+      const otro = v.presentes.find((p) => p !== yo && ids.includes(p) && nombrado(pendiente.texto!, nombre(p)));
+      const mio = privado || nombrado(pendiente.texto!, v.yo.nombre);
+      // Una sola voz contesta a cada frase, y dos automáticos no se contestan sin fin.
+      const seguidas = dichos.slice(-4).filter((e) => ids.includes(e.actorId!)).length;
+      const t = turnoDe.get(lugar), libre = !t || t.seq !== pendiente.seq || t.habla === yo;
+      if (!reposa(`pausa:${pendiente.id}`, persona ? 900 : 3500) || !libre) return false;
+      if (!mio && (otro || (!persona && (seguidas >= 4 || azarosa(0.35))))) { vistoDesde.set(`oido:${yo}:${pendiente.id}`, Date.now()); return false; }
+      turnoDe.set(lugar, { seq: pendiente.seq, habla: yo }); vistoDesde.set(`oido:${yo}:${pendiente.id}`, Date.now());
+      oido = { de: nombre(pendiente.actorId), texto: pendiente.texto! };
+    } else if (Date.now() - (ultimaCharla.get(lugar) ?? 0) < Math.max(esperaMs, 9000) || !azarosa(0.5)) return false;
+    ultimaCharla.set(lugar, Date.now());
+    const pasos = eventos.filter((e) => e.tipo === 'mundo.movido').map((e) => ({ ...e, datos: e.datos as Eventos['mundo.movido'] }));
+    const frase = hablar({
+      yo: { nombre: v.yo.nombre, papel: apariencia(fichas.get(yo)?.retrato)?.papel ?? '', lugarId: lugar },
+      vengoDe: pasos.findLast((e) => e.actorId === yo)?.datos.desde ?? null,
+      vistos: pasos.filter((e) => e.actorId && e.actorId !== yo && e.datos.hacia !== e.datos.desde).slice(-60).map((e) => ({ nombre: nombre(e.actorId), lugarId: e.datos.hacia, tick: e.tickVirtual })),
+      charlas: pendiente ? dichos.filter((e) => e.actorId === pendiente.actorId).length : 0, tick: tick(reloj.ahora()),
+      casos: v.casos.map((k) => ({ codigo: k.codigo, lugarId: k.lugarId, abierto: !k.estado.startsWith('cerrado'),
+        acusado: nombreSi(eventos.findLast((e) => e.tipo === 'justicia.acusado' && e.casoId === k.id)?.datos, nombre) })),
+    }, oido, Math.random);
+    if (dichos.slice(-3).some((e) => e.texto === frase)) return false;      // no repetir lo que se acaba de oír
+    await bus.ejecutar(yo, { comandoId: randomUUID(), tipo: 'social.hablar', datos: { texto: frase, ...(privado && pendiente ? { destinatarioId: pendiente.actorId! } : {}) } });
+    return true;
+  }
+  const nombreSi = (d: unknown, nombre: (id: Id) => string) => (d ? nombre((d as { acusadoId: Id }).acusadoId) : null);
+
   async function actuar(yo: Id, lector: Lector): Promise<void> {
     const pedir = <K extends keyof Comandos>(tipo: K, datos: Comandos[K]) => bus.ejecutar(yo, { comandoId: randomUUID(), tipo, datos });
     const v = await bus.vista(yo);
@@ -44,6 +83,8 @@ export async function crearAutomaticos(o: { juego: Pool; bus: Bus; verdad: Verda
     const de = <K extends keyof Eventos>(tipo: K, casoId?: Id) => eventos.filter((e) => e.tipo === tipo && (!casoId || e.casoId === casoId))
       .map((e) => ({ ...e, datos: e.datos as Eventos[K] }));
     const irA = (lugarId: Id) => pedir('mundo.mover', { lugarId });
+
+    if (await conversar(yo, v, eventos)) return;
 
     // ── Papel secreto
     const s = await verdad.privadoDe(yo);
