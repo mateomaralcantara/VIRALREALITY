@@ -62,6 +62,8 @@ Ejecuta los tipos, las comprobaciones del esquema y las pruebas. La parte del es
 | 6. Partida con diez navegadores | Hecho |
 | 7. Partidas con personas | Pendiente |
 
+Los personajes son las cuarenta apariencias realistas de [docs/13-ELENCO.md](docs/13-ELENCO.md).
+
 **Límites conocidos:**
 
 - Salir de la sesión, borrar las cookies o cambiar de navegador hace perder el personaje: aún no hay cuentas con correo.

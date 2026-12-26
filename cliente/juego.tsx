@@ -5,7 +5,7 @@ import { leerTienda, pedir, usarTienda } from './conexion.ts';
 import { Caso } from './caso.tsx';
 import { claveFinal, de, preguntasPendientes, recuerdos, siguientePaso, type Mundo, type Zona } from './estado.ts';
 import { Privado } from './privado.tsx';
-import { en, ESTADO, frase, hora, INCIDENTE, LUGARES, PREGUNTA, profesion, RASGO, RECHAZO } from './textos.ts';
+import { en, ESTADO, frase, hora, INCIDENTE, LUGARES, PREGUNTA, profesion, RASGO, RECHAZO, rostro } from './textos.ts';
 
 export type Pedir = <K extends keyof Comandos>(tipo: K, datos: Comandos[K], logrado?: string) => Promise<Resultado>;
 export interface Props { m: Mundo; hacer: Pedir; nombre(id: Id | undefined): string }
@@ -63,7 +63,7 @@ export function Juego({ mundo: m, practica, alSalir }: { mundo: Mundo; practica:
     <div className="juego">
       <header>
         <strong className="marca">VIRALREALITY</strong><span className="hora">{hora(tick, v.tickInicial)}</span>
-        <span className="quien">{v.yo.nombre}, {profesion(v.yo.profesion).toLowerCase()}</span><button className="liso" onClick={() => { if (confirm('Si sales, tu personaje deja la ciudad y no podrás volver con él. Si solo quieres parar un rato, cierra la ventana. ¿Salir?')) alSalir(); }}>Salir</button>
+        <Cara p={m.personas.get(v.yo.id)} /><span className="quien">{v.yo.nombre}, {profesion(v.yo.profesion).toLowerCase()}</span><button className="liso" onClick={() => { if (confirm('Si sales, tu personaje deja la ciudad y no podrás volver con él. Si solo quieres parar un rato, cierra la ventana. ¿Salir?')) alSalir(); }}>Salir</button>
       </header>
       <section className="escena" aria-label="Ciudad">
         <Lienzo m={m} tick={tick} elegida={presente} alTocar={(id) => { setElegida(id); setZona('aqui'); }} alIr={(l) => void hacer('mundo.mover', { lugarId: l })} />
@@ -114,6 +114,8 @@ function Lienzo({ m, tick, elegida, alTocar, alIr }: { m: Mundo; tick: number; e
   return <div className="lienzo" ref={caja}>{!lista && <p className="cargando">{fallo ? 'No se pudo dibujar la ciudad. Puedes jugar desde el panel.' : 'Dibujando la ciudad…'}</p>}</div>;
 }
 
+/** El nombre siempre acompaña a la cara, así que la imagen no necesita texto propio. */
+export const Cara = ({ p }: { p: { retrato: string } | undefined }) => p ? <img className="rostro" src={rostro(p.retrato)} alt="" width="48" height="48" loading="lazy" /> : null;
 export function Rasgos({ p }: { p: { rasgos: Record<string, string> } }) {
   return <span className="rasgos">{Object.entries(p.rasgos).map(([k, x]) => <span key={k}><em>{RASGO[k as 'fibra']}</em> {x}</span>)}</span>;
 }
@@ -131,13 +133,13 @@ function Aqui({ m, hacer, nombre, elegida, elegir, respondidas, responder, pract
   };
   return <>
     {pendientes.slice(0, 1).map((p) => (
-      <section key={p.id} className="llamada"><h2>{nombre(p.actorId)} te pregunta: {PREGUNTA[p.datos.pregunta]}</h2>
+      <section key={p.id} className="llamada"><div className="conCara"><Cara p={m.personas.get(p.actorId ?? '')} /><h2>{nombre(p.actorId)} te pregunta: {PREGUNTA[p.datos.pregunta]}</h2></div>
         <p>Puedes decir la verdad o no. Lo que declares quedará en el expediente y podrán compararlo.</p>
         <Declarar m={m} hacer={hacer} nombre={nombre} casoId={p.datos.casoId} modo={p.datos.pregunta === 'a_quien_viste' ? 'vio_a' : 'estuvo_en'} alTerminar={() => responder(p.id)} />
         <button className="liso" onClick={() => responder(p.id)}>No contestar</button></section>))}
     <h2>{LUGARES[v.yo.lugarId]!.nombre}</h2>
     {otros.length ? <ul className="gente">{otros.map((id) => { const p = m.personas.get(id); return p && (
-      <li key={id} className={elegida === id ? 'elegida' : ''}><button className="persona" aria-expanded={elegida === id} onClick={() => elegir(elegida === id ? null : id)}><b>{p.nombre}</b> <span>{profesion(p.profesion)}</span><Rasgos p={p} /></button>
+      <li key={id} className={elegida === id ? 'elegida' : ''}><button className="persona" aria-expanded={elegida === id} onClick={() => elegir(elegida === id ? null : id)}><Cara p={p} /><span className="datos"><b>{p.nombre}</b> <span>{profesion(p.profesion)}</span><Rasgos p={p} /></span></button>
         {elegida === id && caso && !caso.plazas.some((z) => z.ocupanteId === id) && <div className="acciones">{(['donde_estabas', 'a_quien_viste'] as const).map((q) =>
           <button key={q} onClick={() => void hacer('investigacion.preguntar', { casoId: caso.id, personajeId: id, pregunta: q }, 'Pregunta hecha. Si contesta, lo verás en el expediente.')}>{PREGUNTA[q]}</button>)}</div>}
       </li>); })}</ul> : <p>No hay nadie más aquí.</p>}

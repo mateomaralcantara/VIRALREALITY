@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Id } from '../spec/contratos.ts';
 import { textoDelSello } from '../motores/reglas.ts';
 import { encaja, enEquipo, resumir, type CasoVista, type Evidencia, type Hipotesis } from './estado.ts';
-import { Declarar, Rasgos, tituloCaso, type Props } from './juego.tsx';
+import { Cara, Declarar, Rasgos, tituloCaso, type Props } from './juego.tsx';
 import { confianza, DISCIPLINA, en, ESTADO, frase, lectura, profesion } from './textos.ts';
 
 export function Caso({ m, hacer, nombre, k }: Props & { k: CasoVista }) {
@@ -20,12 +20,12 @@ export function Caso({ m, hacer, nombre, k }: Props & { k: CasoVista }) {
   return <article className="caso">
     <header><p>{k.codigo}<span className={`sello ${k.estado}`}>{ESTADO[k.estado]}</span></p><h2>{tituloCaso(k)}</h2></header>
 
-    {r.verdad ? <Verdad r={r} nombre={nombre} /> : r.resultado && <section className="llamada"><h3>{r.resultado === 'condena' ? 'Condena' : 'Absolución'} de {nombre(r.acusado ?? undefined)}</h3><p>Nadie ha confesado. El jurado decidió con lo que tenía y puede haberse equivocado.</p></section>}
+    {r.verdad ? <Verdad m={m} r={r} nombre={nombre} /> : r.resultado && <section className="llamada"><h3>{r.resultado === 'condena' ? 'Condena' : 'Absolución'} de {nombre(r.acusado ?? undefined)}</h3><p>Nadie ha confesado. El jurado decidió con lo que tenía y puede haberse equivocado.</p></section>}
     {k.estado === 'juicio' && <Juicio {...props} r={r} />}
 
     <section><h3>Equipo</h3>
-      <ul className="equipo">{k.plazas.map((p) => <li key={p.id}><span>{profesion(p.profesion)}</span>
-        {p.ocupanteId ? <b>{nombre(p.ocupanteId)}</b> : p.profesion === yo.profesion && !miembro && abierta ? <button className="fuerte" onClick={() => void hacer('equipo.solicitar', { plazaId: p.id }, 'Ya formas parte del equipo.')}>Unirme</button> : <em>Libre</em>}</li>)}</ul>
+      <ul className="equipo">{k.plazas.map((p) => <li key={p.id} className={p.ocupanteId ? 'conCara' : ''}><Cara p={m.personas.get(p.ocupanteId ?? '')} /><div><span>{profesion(p.profesion)}</span>
+        {p.ocupanteId ? <b>{nombre(p.ocupanteId)}</b> : p.profesion === yo.profesion && !miembro && abierta ? <button className="fuerte" onClick={() => void hacer('equipo.solicitar', { plazaId: p.id }, 'Ya formas parte del equipo.')}>Unirme</button> : <em>Libre</em>}</div></li>)}</ul>
       {k.estado === 'convocatoria' && <p className="nota">Nadie investiga en solitario: hacen falta las cuatro plazas.</p>}
       {k.estado === 'frio' && <p className="nota">El equipo anterior no avanzó. Lo que compartió se conserva para quien retome el caso.</p>}
     </section>
@@ -70,7 +70,7 @@ function Personas({ m, hacer, nombre, k, r, luz, activo }: Props & { k: CasoVist
   const [abierta, setAbierta] = useState<Id | null>(null), equipo = new Set(k.plazas.map((p) => p.ocupanteId));
   const xs = [...m.personas.values()].sort((a, b) => Number(!!luz && encaja(b, luz.lectura)) - Number(!!luz && encaja(a, luz.lectura)) || a.nombre.localeCompare(b.nombre, 'es'));
   return <ul className="gente">{xs.map((p) => <li key={p.id} className={luz ? (encaja(p, luz.lectura) ? 'encaja' : 'no') : ''}>
-    <button className="persona" aria-expanded={abierta === p.id} onClick={() => setAbierta(abierta === p.id ? null : p.id)}><b>{nombre(p.id)}</b> <span>{equipo.has(p.id) ? 'En el equipo' : profesion(p.profesion)}</span><Rasgos p={p} /></button>
+    <button className="persona" aria-expanded={abierta === p.id} onClick={() => setAbierta(abierta === p.id ? null : p.id)}><Cara p={p} /><span className="datos"><b>{nombre(p.id)}</b> <span>{equipo.has(p.id) ? 'En el equipo' : profesion(p.profesion)}</span><Rasgos p={p} /></span></button>
     {abierta === p.id && activo && <div className="acciones">{r.hipotesis.some((h) => h.estado !== 'descartada' && h.enunciado.sujetoId === p.id) ? <p>Ya hay una hipótesis sobre {nombre(p.id)}.</p>
       : <button className="fuerte" onClick={() => void hacer('hipotesis.formular', { casoId: k.id, enunciado: { predicado: 'es_responsable', sujetoId: p.id } }, 'Hipótesis formulada. Ahora une las evidencias.')}>Plantear que es responsable</button>}</div>}
   </li>)}</ul>;
@@ -97,7 +97,7 @@ function Tarjeta({ m, hacer, nombre, h, compartidas, k, activo }: Props & { h: H
 function Juicio({ m, hacer, nombre, r }: Props & { r: R }) {
   const c = r.citadas, toca = !!c && m.vista.juradoPendiente.includes(c.acusacionId), p = m.personas.get(r.acusado ?? '');
   const [voto, setVoto] = useState<'condena' | 'absolucion' | null>(null);
-  return <section className="llamada"><h3>Juicio a {nombre(r.acusado ?? undefined)}</h3>{p && <Rasgos p={p} />}
+  return <section className="llamada"><div className="conCara grande"><Cara p={p} /><div><h3>Juicio a {nombre(r.acusado ?? undefined)}</h3>{p && <Rasgos p={p} />}</div></div>
     {!c ? <p>Tres personas ajenas al equipo están decidiendo.</p> : <>
       <p>La fiscalía cita estas evidencias:</p><ul className="simple">{c.evidencias.map((e, i) => <li key={i}>{lectura(e.lectura)} <small>({e.confianza} %, {confianza(e.confianza)})</small></li>)}</ul>
       {!toca ? <p>Ya has votado o te han sustituido.</p> : voto ? <div className="acciones"><p>Tu voto será {voto === 'condena' ? 'condena' : 'absolución'} y no se puede cambiar.</p><button className="fuerte" onClick={() => void hacer('justicia.votar', { acusacionId: c.acusacionId, voto }, 'Voto registrado.')}>Confirmar voto</button><button onClick={() => setVoto(null)}>Volver</button></div>
@@ -105,7 +105,7 @@ function Juicio({ m, hacer, nombre, r }: Props & { r: R }) {
   </section>;
 }
 
-function Verdad({ r, nombre }: { r: R; nombre: Props['nombre'] }) {
+function Verdad({ m, r, nombre }: { m: Props['m']; r: R; nombre: Props['nombre'] }) {
   const x = r.verdad!, [vale, setVale] = useState<boolean | null | undefined>(undefined);
   useEffect(() => {
     // Las páginas sin HTTPS no permiten calcular la huella, salvo en este mismo equipo.
@@ -114,7 +114,7 @@ function Verdad({ r, nombre }: { r: R; nombre: Props['nombre'] }) {
       .then((b) => setVale([...new Uint8Array(b)].map((n) => n.toString(16).padStart(2, '0')).join('') === r.sello), () => setVale(null));
   }, [x, r.sello]);
   const acierto = r.acusado === x.autorId;
-  return <section className="llamada verdad"><h3>{nombre(x.autorId)} confiesa</h3>
+  return <section className="llamada verdad"><div className="conCara grande"><Cara p={m.personas.get(x.autorId)} /><h3>{nombre(x.autorId)} confiesa</h3></div>
     <p>{r.resultado === 'condena' ? (acierto ? 'El jurado condenó a la persona responsable.' : `El jurado condenó a ${nombre(r.acusado ?? undefined)}, que no tuvo nada que ver.`) : acierto ? 'La fiscalía acertó, pero el jurado no quedó convencido.' : `El jurado hizo bien en absolver a ${nombre(r.acusado ?? undefined)}.`}</p>
     <p className="nota">{vale === undefined ? 'Comprobando el sello…' : vale === null ? 'Este navegador no puede comprobar el sello sin HTTPS.' : vale ? 'Tu navegador ha comprobado el sello: los hechos son los mismos que cuando se abrió el caso.' : 'El sello no coincide. Los hechos publicados no son los originales.'}</p>
   </section>;

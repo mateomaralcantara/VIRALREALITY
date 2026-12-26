@@ -256,8 +256,8 @@ export function crearBus(pool: Pool, verdad: Verdad, reloj: Reloj) {
       return rows;
     },
     /** Directorio público. No distingue personas de secundarios ni dice dónde está nadie: eso hay que averiguarlo. */
-    async directorio(): Promise<{ id: Id; nombre: string; profesion: Profesion; rasgos: Rasgos }[]> {
-      return (await pool.query('select id, nombre, profesion_id as profesion, rasgos from juego.personaje order by id')).rows;
+    async directorio(): Promise<{ id: Id; nombre: string; profesion: Profesion; rasgos: Rasgos; retrato: string }[]> {
+      return (await pool.query('select id, nombre, profesion_id as profesion, rasgos, retrato from juego.personaje order by id')).rows;
     },
     /** Estado actual desde los ojos de este personaje. Lo demás sale de sus eventos. */
     async vista(personajeId: Id): Promise<Vista | null> {

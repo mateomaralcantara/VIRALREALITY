@@ -51,6 +51,7 @@ create table juego.personaje (
   profesion_id text not null references juego.profesion,
   ficha jsonb not null default '{}',
   rasgos jsonb not null default '{}',                          -- lo observable: calzado, fibra, gremio
+  retrato text not null check (retrato ~ '^P[0-9]{3}$'),      -- apariencia del elenco; de ella salen calzado y fibra
   lugar_id text not null references juego.lugar,
   reputacion int not null default 0,
   creado timestamptz not null default now()

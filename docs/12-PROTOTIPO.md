@@ -58,6 +58,6 @@ IA, pagos, voz, 3D, vídeo, vivienda, economía, avatares con foto y conectores 
 - Lecturas compartidas por miembro, para saber si dependen unos de otros.
 - Respuesta a «¿jugarías otro caso?»: al menos 7 de cada 10.
 
-**Primera medición, con jugadores automáticos.** Un equipo que comparte todo y pesa bien las pruebas señala al autor en el 87 % de 5.000 casos, frente al 10 % a ciegas. Es un techo: supera el rango buscado, así que probablemente haya que hacer los rastros más ambiguos. Se decidirá con las partidas de personas, que razonan y colaboran peor que un cálculo.
+**Primera medición, con jugadores automáticos.** Un equipo que comparte todo y pesa bien las pruebas señala al autor en el 84 % de 5.000 casos con diez apariencias del elenco, frente al 10 % a ciegas. Es un techo: supera el rango buscado, así que probablemente haya que hacer los rastros más ambiguos. Se decidirá con las partidas de personas, que razonan y colaboran peor que un cálculo.
 
 Son hipótesis de equilibrio. Si fallan se cambian las reglas, no los resultados.

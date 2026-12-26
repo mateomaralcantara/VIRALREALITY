@@ -26,8 +26,9 @@ async function persona(i: number) {
   p.on('dialog', (d) => void d.accept());
   await p.goto(url);
   await p.fill('#codigo', 'diez-navegadores'); await p.fill('#nombre', `${['Ana', 'Beto', 'Caro', 'Dani', 'Eva', 'Fito', 'Gala', 'Hugo', 'Inés', 'Juan'][i]} Prueba`);
-  await p.check(`input[value=${oficio}]`); await p.check('#mayor'); await p.click('text=Entrar en la ciudad');
+  await p.check(`input[value=${oficio}]`); await p.check(`input[value=P0${i + 11}]`); await p.check('#mayor'); await p.click('text=Entrar en la ciudad');
   await p.waitForSelector('.juego');
+  assert.match(await p.locator('header .rostro').getAttribute('src') ?? '', new RegExp(`P0${i + 11}-cara`));
   return { p, oficio, i };
 }
 const visible = (p: Page, sel: string) => p.locator(sel).first().isVisible();

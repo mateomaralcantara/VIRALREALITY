@@ -2,6 +2,7 @@
 // Actúan por el mismo bus que las personas y solo leen lo que `eventosDe`, `vista` y el directorio les muestran.
 import { randomUUID } from 'node:crypto';
 import type { Afirmacion, Comandos, Eventos, Id, Profesion } from '../spec/contratos.ts';
+import { apariencia } from '../motores/elenco.ts';
 import { COSTO_ENCUBRIR } from '../motores/reglas.ts';
 import { tick, type Pool, type Reloj } from './base.ts';
 import type { Bus } from './bus.ts';
@@ -10,10 +11,11 @@ import type { Cuentas } from './cuentas.ts';
 import { crearPersonaje, LUGARES } from './mundo.ts';
 import type { Verdad } from './verdad.ts';
 
+// Apariencias variadas: ningún calzado ni tejido pertenece a una sola persona.
 const REPARTO: [string, Profesion][] = [
-  ['Abril Sosa', 'comandante'], ['Bruno Peña', 'detective'], ['Celia Marte', 'criminalista'], ['Darío Luna', 'fiscal'],
-  ['Elsa Cruz', 'ciudadano'], ['Fabio Rey', 'ciudadano'], ['Greta Solano', 'periodista'], ['Hugo Tavares', 'ciudadano'],
-  ['Irene Vidal', 'ciudadano'], ['Julio Mena', 'ciudadano'], ['Karen Ortiz', 'ciudadano'], ['Leo Batista', 'periodista'],
+  ['P001', 'comandante'], ['P005', 'detective'], ['P014', 'criminalista'], ['P039', 'fiscal'],
+  ['P021', 'ciudadano'], ['P025', 'ciudadano'], ['P038', 'periodista'], ['P026', 'ciudadano'],
+  ['P028', 'ciudadano'], ['P030', 'ciudadano'], ['P036', 'ciudadano'], ['P020', 'periodista'],
 ];
 const uno = <T>(xs: readonly T[]): T | undefined => xs[Math.floor(Math.random() * xs.length)];
 const azarosa = (p: number) => Math.random() < p;
@@ -25,9 +27,10 @@ export async function crearAutomaticos(o: { juego: Pool; bus: Bus; verdad: Verda
   const ids: Id[] = [];
   // Al reiniciar se reutilizan los mismos personajes.
   const { rows: previos } = await juego.query(`select id, nombre from juego.personaje where ficha->>'automatico'='si'`);
-  for (const [nombre, profesion] of REPARTO) {
+  for (const [retrato, profesion] of REPARTO) {
+    const { nombre, edad } = apariencia(retrato)!;
     ids.push(previos.find((p) => p.nombre === nombre)?.id
-      ?? await crearPersonaje(juego, reloj, await cuentas.crearInterna(), { nombre, edadFicticia: 25 + Math.floor(Math.random() * 35), profesion, ficha: { automatico: 'si' } }));
+      ?? await crearPersonaje(juego, reloj, await cuentas.crearInterna(), { nombre, edadFicticia: edad, profesion, retrato, ficha: { automatico: 'si' } }));
   }
   const vistoDesde = new Map<string, number>();
   /** Verdadero cuando `clave` lleva sin cambiar el tiempo dado, en segundos reales: da margen a las personas. */

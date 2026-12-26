@@ -13,9 +13,9 @@ psql -Xq -v ON_ERROR_STOP=1 -d "$DB" -f schema.sql
 Q "insert into juego.lugar values ('plaza','Plaza Central',false),('museo','Museo',false);
 insert into juego.profesion values ('detective','Detective','presencia'),('forense','Forense','materia'),('ciudadano','Ciudadano',null);
 insert into cuenta.usuario(id) select ('00000000-0000-0000-0000-00000000000'||g)::uuid from generate_series(1,4) g;
-insert into juego.personaje(id,usuario_id,nombre,edad_ficticia,profesion_id,lugar_id)
+insert into juego.personaje(id,usuario_id,nombre,edad_ficticia,profesion_id,lugar_id,retrato)
  select ('10000000-0000-0000-0000-00000000000'||g)::uuid,('00000000-0000-0000-0000-00000000000'||g)::uuid,'P'||g,30,
- (array['detective','detective','forense','ciudadano'])[g],'plaza' from generate_series(1,4) g;
+ (array['detective','detective','forense','ciudadano'])[g],'plaza','P00'||g from generate_series(1,4) g;
 insert into juego.caso(id,codigo,categoria,lugar_id,tick_apertura,dificultad) values ('20000000-0000-0000-0000-000000000001','VR-1','sustraccion','museo',1,2);
 insert into juego.plaza(id,caso_id,profesion_id) values ('30000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','detective'),('30000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000001','forense');
 insert into verdad.incidente(autor_id,caso_id,categoria,decisiones,reglas_version,semilla,compromiso,comando_id,descubrir_en) values ('10000000-0000-0000-0000-000000000004','20000000-0000-0000-0000-000000000001','sustraccion','{}','1','s','c',gen_random_uuid(),now());

@@ -128,11 +128,22 @@ test('quien se marcha libera su plaza y otra persona la ocupa', con({ practica: 
 
 test('modo práctica: un culpable infiltrado en el equipo no paraliza el caso', con({ practica: true, invitacion: '', aceleracion: 1200, pasoMs: 5, esperaMs: 60, juradoMs: 800 }, async (s) => {
   // Nadie comparte ningún rasgo con el detective: descartar a todos los de fuera no lleva a nada.
-  await s.admin(`update juego.personaje set rasgos = case when nombre='Bruno Peña' then '{"calzado":"botas","fibra":"cuero","gremio":"puerto"}'::jsonb else '{"calzado":"formal","fibra":"lino","gremio":"artes"}'::jsonb end`);
-  const bruno = (await s.admin(`select id from juego.personaje where nombre='Bruno Peña'`)).rows[0].id as Id;
-  await s.app.verdad.otorgarAntagonista(bruno);
-  await s.admin(`insert into verdad.oferta values ('${bruno}', now(), now(), true)`);
+  await s.admin(`update juego.personaje set rasgos = case when nombre='Adrián Cruz' then '{"calzado":"botas","fibra":"cuero","gremio":"puerto"}'::jsonb else '{"calzado":"formal","fibra":"lino","gremio":"artes"}'::jsonb end`);
+  const adrian = (await s.admin(`select id from juego.personaje where nombre='Adrián Cruz'`)).rows[0].id as Id;
+  await s.app.verdad.otorgarAntagonista(adrian);
+  await s.admin(`insert into verdad.oferta values ('${adrian}', now(), now(), true)`);
   const p = await s.jugador('Vera', 'periodista');
   await s.admin(`update juego.personaje set rasgos='{"calzado":"formal","fibra":"lino","gremio":"artes"}' where nombre='Vera'`);
   await hasta(() => p.m.vista.casos[0]?.estado.startsWith('cerrado'), 'veredicto', 25_000);
+}));
+
+test('cada persona elige una apariencia libre y lleva puesto lo que se ve en ella', con({ practica: false, invitacion: 'ELENCO' }, async (s) => {
+  const entrar = async () => (await s.post('/api/entrar', { codigo: 'ELENCO', mayorDeEdad: true })).headers.get('set-cookie')!.split(';')[0]!;
+  const crear = async (nombre: string, retrato: unknown) => s.post('/api/personaje', { nombre, edadFicticia: 30, profesion: 'detective', retrato }, { cookie: await entrar() });
+  assert.equal((await crear('Ada', 'P038')).status, 200);
+  const { rows: [ada] } = await s.admin(`select retrato, rasgos from juego.personaje where nombre='Ada'`);
+  assert.equal(ada.retrato, 'P038'); assert.equal(ada.rasgos.fibra, 'cuero'); assert.equal(ada.rasgos.calzado, 'botas');
+  assert.equal((await (await crear('Bea', 'P038')).json()).codigo, 'NO_DISPONIBLE');
+  for (const malo of ['P999', '../P001', 7]) assert.equal((await crear('Ciro', malo)).status, 400);
+  assert.equal((await crear('Ciro', undefined)).status, 200);
 }));

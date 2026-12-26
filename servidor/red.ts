@@ -10,17 +10,17 @@ import { Rechazado, type Pool, type Reloj } from './base.ts';
 import { retener, type Bus, type Vista } from './bus.ts';
 import { DURACION_SESION_MS, type Cuentas } from './cuentas.ts';
 import { crearLector } from './lector.ts';
-import { crearPersonaje, personajeDe } from './mundo.ts';
+import { crearPersonaje, personajeDe, retratosEnUso } from './mundo.ts';
 import type { Privado, Verdad } from './verdad.ts';
 
 export type EventoVisto = Awaited<ReturnType<Bus['eventosDe']>>[number];
-export type Persona = { id: Id; nombre: string; profesion: Profesion; rasgos: Rasgos };
+export type Persona = { id: Id; nombre: string; profesion: Profesion; rasgos: Rasgos; retrato: string };
 /** Mensajes del servidor al navegador. */
 export type MensajeServidor =
   | { t: 'estado'; vista: Vista; privado: Privado; directorio?: Persona[]; reinicio: boolean; eventos: EventoVisto[]; minutosPorSegundo: number }
   | { t: 'resultado'; comandoId: Id; resultado: Resultado };
 
-const TIPOS: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png' };
+const TIPOS: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.webp': 'image/webp' };
 const CABECERAS = {
   'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY',
   // Phaser crea texturas y trabajadores desde blobs; nada se carga de fuera.
@@ -61,7 +61,7 @@ export function crearRed(o: {
   async function api(r: IncomingMessage, s: ServerResponse, ruta: string) {
     if (ruta === '/api/yo' && r.method === 'GET') {
       const u = await cuentas.usuarioDe(cookie(r));
-      return json(s, 200, { sesion: !!u, personaje: u ? await personajeDe(juego, u) : null, practica: o.practica, pideCodigo: o.pideCodigo });
+      return json(s, 200, { sesion: !!u, personaje: u ? await personajeDe(juego, u) : null, practica: o.practica, pideCodigo: o.pideCodigo, ocupados: await retratosEnUso(juego) });
     }
     if (r.method !== 'POST') return json(s, 404, {});
     if (!mismoOrigen(r)) return json(s, 403, { codigo: 'NO_PERMITIDO' });
@@ -78,8 +78,8 @@ export function crearRed(o: {
       await cuentas.salir(cookie(r)!); return json(s, 200, { ok: true }, { 'set-cookie': galleta('', 0) }); }
     if (ruta === '/api/personaje') {
       const d = await leerCuerpo(r);
-      if (typeof d.nombre !== 'string' || retener(d.nombre) || typeof d.profesion !== 'string') throw new Rechazado('DATOS_INVALIDOS');
-      const id = await crearPersonaje(juego, reloj, u, { nombre: d.nombre, edadFicticia: Number(d.edadFicticia), profesion: d.profesion as Profesion });
+      if (typeof d.nombre !== 'string' || retener(d.nombre) || typeof d.profesion !== 'string' || (d.retrato !== undefined && typeof d.retrato !== 'string')) throw new Rechazado('DATOS_INVALIDOS');
+      const id = await crearPersonaje(juego, reloj, u, { nombre: d.nombre, edadFicticia: Number(d.edadFicticia), profesion: d.profesion as Profesion, ...(d.retrato ? { retrato: d.retrato } : {}) });
       avisar();
       return json(s, 200, { id });
     }

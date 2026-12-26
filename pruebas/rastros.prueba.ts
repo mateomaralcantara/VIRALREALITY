@@ -4,12 +4,14 @@ import type { EntradaRastros, Rasgos } from '../spec/contratos.ts';
 import { azar } from '../motores/azar.ts';
 import { canonico } from '../motores/reglas.ts';
 import { evaluar, seContradicen, type ActividadPeriodo } from '../motores/investigacion.ts';
+import { ELENCO } from '../motores/elenco.ts';
 import { compromiso, generarRastros, RASGOS } from '../motores/rastros.ts';
 
 const caso = (n: number) => {
   const r = azar(`caso${n}`);
-  const rasgos = () => Object.fromEntries(Object.entries(RASGOS).map(([k, v]) => [k, r.uno(v)])) as Rasgos;
-  const gente = Array.from({ length: 10 }, (_, i) => ({ id: `p${i}`, rasgos: rasgos() }));
+  // Diez apariencias distintas del elenco real, para medir el equilibrio que tendrá el juego.
+  const caras = r.mezclar(ELENCO).slice(0, 10);
+  const gente = caras.map((c, i) => ({ id: `p${i}`, rasgos: { calzado: c.calzado, fibra: c.fibra, gremio: r.uno(RASGOS.gremio) } }));
   const entrada: EntradaRastros = {
     decisiones: { categoria: 'sustraccion', enfoque: r.uno(['rapido', 'paciente', 'con_complice'] as const),
       encubrimiento: r.mezclar(['coartada', 'degradar_rastro', 'desviar_sospecha'] as const).slice(0, r.entre(0, 3)) },

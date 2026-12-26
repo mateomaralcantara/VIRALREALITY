@@ -6,7 +6,7 @@ import { conectar, desconectar, usarTienda } from './conexion.ts';
 import { Entrada } from './entrada.tsx';
 import { Juego } from './juego.tsx';
 
-export interface Sesion { sesion: boolean; personaje: string | null; practica: boolean; pideCodigo: boolean }
+export interface Sesion { sesion: boolean; personaje: string | null; practica: boolean; pideCodigo: boolean; ocupados: string[] }
 function App() {
   const [s, setS] = useState<Sesion | null>(null), [fallo, setFallo] = useState(false), { mundo, expulsado } = usarTienda();
   const mirar = useCallback(async () => {

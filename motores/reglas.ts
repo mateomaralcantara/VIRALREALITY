@@ -1,11 +1,11 @@
 // Reglas públicas. Sin dependencias de Node: el navegador también las usa para comprobar el sello.
 import type { Rasgo } from '../spec/contratos.ts';
 
-export const REGLAS = '1';
+export const REGLAS = '2';
 export const COSTO_ENCUBRIR = 3;
 export const RASGOS: Record<Rasgo, readonly string[]> = {
-  calzado: ['botas', 'deportivas', 'formal', 'sandalias'],
-  fibra: ['lana', 'algodón', 'cuero', 'lino'],
+  calzado: ['botas', 'deportivas', 'formal', 'tacón'],
+  fibra: ['lana', 'algodón', 'cuero', 'lino', 'técnica'],
   gremio: ['puerto', 'artes', 'comercio', 'universidad'],
 };
 

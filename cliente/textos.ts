@@ -1,5 +1,8 @@
 import type { Afirmacion, CategoriaIncidente, Disciplina, Encubrimiento, Enfoque, Id, Pregunta, Profesion, Rasgo, Rechazo } from '../spec/contratos.ts';
 
+/** Imágenes del elenco: de cuerpo entero y solo la cara. */
+export const cuerpo = (retrato: string) => `/assets/elenco/${retrato}.webp`;
+export const rostro = (retrato: string) => `/assets/elenco/${retrato}-cara.webp`;
 export const LUGARES: Record<string, { nombre: string; en: string }> = {
   plaza: { nombre: 'Plaza Central', en: 'la Plaza Central' }, museo: { nombre: 'Museo', en: 'el Museo' }, cafe: { nombre: 'Café', en: 'el Café' },
   comisaria: { nombre: 'Comisaría', en: 'la Comisaría' }, laboratorio: { nombre: 'Laboratorio', en: 'el Laboratorio' }, juzgado: { nombre: 'Juzgado', en: 'el Juzgado' },

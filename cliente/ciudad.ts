@@ -1,15 +1,13 @@
-// La ciudad: una calle al atardecer con seis lugares. Dibuja a quien está contigo, con sus rasgos a la vista.
+// La ciudad: una calle al atardecer con seis lugares. Muestra a quien está contigo con su apariencia del elenco.
 import * as Phaser from 'phaser';
 import type { Id } from '../spec/contratos.ts';
 import type { Persona } from '../servidor/red.ts';
-import { LUGARES } from './textos.ts';
+import { cuerpo, LUGARES } from './textos.ts';
 
-const ANCHO = 900, ALTO = 560, SUELO = 440, FUENTE = '"Archivo Variable", Arial, sans-serif';
+const ANCHO = 900, ALTO = 560, SUELO = 440, TALLA = 216, FUENTE = '"Archivo Variable", Arial, sans-serif';
 export const ORDEN = ['comisaria', 'juzgado', 'plaza', 'museo', 'cafe', 'laboratorio'];
 const centro = (lugar: Id) => ORDEN.indexOf(lugar) * ANCHO + ANCHO / 2;
 const C = { cieloA: 0xf08a6c, cieloB: 0xf9d3b4, lejos: 0xd9917c, medio: 0xa45f5f, acera: 0xd8c7b6, calle: 0x31525a, linea: 0xf4f6f3, luz: 0xffe3a0, sombra: 0x0f2f36, hoja: 0x2f6b57, hojaLuz: 0x4c8d6d, tronco: 0x7a4a3a };
-const ROPA: Record<string, number> = { lana: 0x3f6f8f, 'algodón': 0xf0eee6, cuero: 0x6d3b2a, lino: 0xd8b77a };
-const PIEL = [0xf1c9a5, 0xd9a27a, 0xb57a52, 0x8a5636, 0x5f3a26], PELO = [0x1d1614, 0x3b2418, 0x6b3d1f, 0x8f8a86, 0xa8562a], PANTALON = [0x27424a, 0x4a3b45, 0x54593f, 0x3a3f5c];
 const numero = (id: Id) => [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7);
 const V = (x: number, y: number) => new Phaser.Math.Vector2(x, y);
 type G = Phaser.GameObjects.Graphics;
@@ -80,44 +78,13 @@ const EDIFICIOS: Record<string, (g: G, l: G, x: number) => void> = {
   },
 };
 
-function figura(g: G, p: Persona) {
-  const n = numero(p.id), piel = PIEL[n % 5]!, pelo = PELO[(n >>> 3) % 5]!, ropa = ROPA[p.rasgos.fibra] ?? 0x888888, oscuro = Phaser.Display.Color.IntegerToColor(ropa).darken(18).color;
-  g.fillStyle(C.sombra, 0.25).fillEllipse(0, 0, 62, 12);
-  // Piernas y calzado
-  g.fillStyle(PANTALON[(n >>> 5) % 4]!).fillRect(-15, -50, 13, 44).fillRect(3, -50, 13, 44);
-  for (const x of [-17, 2]) {
-    if (p.rasgos.calzado === 'botas') g.fillStyle(0x4a2a1c).fillRect(x, -24, 16, 22).fillRect(x, -7, 22, 7);
-    else if (p.rasgos.calzado === 'deportivas') { g.fillStyle(0xe23d28).fillRoundedRect(x, -11, 22, 9, 4); g.fillStyle(0xffffff).fillRect(x, -4, 22, 4); }
-    else if (p.rasgos.calzado === 'formal') g.fillStyle(0x14181a).fillPoints([V(x, -9), V(x + 12, -9), V(x + 25, -2), V(x + 25, 0), V(x, 0)], true);
-    else { g.fillStyle(piel).fillRect(x + 1, -9, 18, 6); g.fillStyle(0x9a6b3f).fillRect(x, -3, 22, 3).fillRect(x + 6, -10, 4, 8); }
-  }
-  // Torso: el tejido se reconoce por color y textura
-  g.fillStyle(oscuro).fillRoundedRect(-31, -104, 13, 50, 6).fillRoundedRect(19, -104, 13, 50, 6);
-  g.fillStyle(piel).fillCircle(-24, -53, 6).fillCircle(26, -53, 6);
-  g.fillStyle(ropa).fillRoundedRect(-22, -110, 45, 66, 9);
-  g.lineStyle(2, oscuro);
-  if (p.rasgos.fibra === 'lana') for (let y = -100; y < -48; y += 9) g.lineBetween(-20, y, 21, y);
-  else if (p.rasgos.fibra === 'cuero') { g.lineStyle(3, 0xc9a27e).lineBetween(1, -108, 1, -46); g.fillStyle(oscuro).fillTriangle(-14, -110, 0, -110, -1, -88).fillTriangle(16, -110, 2, -110, 3, -88); }
-  else if (p.rasgos.fibra === 'lino') for (let x = -14; x < 20; x += 9) g.lineBetween(x, -104, x, -48);
-  else { g.fillStyle(oscuro).fillCircle(1, -96, 2).fillCircle(1, -82, 2).fillCircle(1, -68, 2); }
-  // Cabeza
-  g.fillStyle(piel).fillRect(-6, -120, 13, 14).fillEllipse(1, -134, 34, 38);
-  g.fillStyle(pelo);
-  if (n % 3 === 0) g.fillEllipse(1, -150, 36, 18).fillRect(-18, -149, 6, 30).fillRect(14, -149, 6, 30);
-  else if (n % 3 === 1) g.fillEllipse(1, -149, 36, 18); else g.fillEllipse(1, -148, 36, 16).fillCircle(1, -160, 10);
-  g.fillStyle(0x1d1614).fillCircle(-5, -133, 2.2).fillCircle(8, -133, 2.2); g.lineStyle(2, 0x1d1614, 0.6).lineBetween(-2, -123, 6, -123);
-  // Gremio
-  if (p.rasgos.gremio === 'puerto') { g.fillStyle(0x1f4e79).fillEllipse(1, -152, 38, 16).fillRect(4, -151, 26, 5); }
-  else if (p.rasgos.gremio === 'artes') { g.fillStyle(0xe23d28).fillEllipse(-4, -153, 44, 15).fillCircle(-4, -161, 3); }
-  else if (p.rasgos.gremio === 'comercio') { g.fillStyle(0x6d4a2a).fillRoundedRect(20, -50, 28, 21, 3); g.lineStyle(3, 0x3b2418).strokeRect(29, -55, 10, 6); }
-  else { g.lineStyle(2, 0x14181a).strokeCircle(-6, -133, 6).strokeCircle(9, -133, 6).lineBetween(0, -133, 3, -133); g.fillStyle(0x2f6b57).fillRect(-38, -66, 17, 23); g.fillStyle(0xf4f6f3).fillRect(-36, -64, 3, 19); }
-}
-
-interface Actor { caja: Phaser.GameObjects.Container; marca: G; hueco: number }
+interface Actor { caja: Phaser.GameObjects.Container; marca: G; hueco: number; foto: Phaser.GameObjects.Image | null }
 export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void, alIr: (lugar: Id) => void): Promise<Ciudad> {
   await document.fonts.load('700 20px "Archivo Variable"').catch(() => {});
   const quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let escena: Phaser.Scene | null = null, pendiente: EstadoCiudad | null = null, noche: Phaser.GameObjects.Rectangle, luces: G, donde = '';
+  // Las fotos necesitan los píxeles reales de la pantalla; más de dos por punto no se aprecian.
+  const nitidez = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
   const actores = new Map<Id, Actor>(), frases = new Map<Id, Phaser.GameObjects.Container>();
 
   function construir(s: Phaser.Scene) {
@@ -135,23 +102,41 @@ export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void, 
     for (const lugar of ORDEN) {
       const x = centro(lugar); EDIFICIOS[lugar]!(g, luces, x);
       if (lugar !== 'plaza') palmera(g, x + ANCHO / 2 - 20, SUELO, 150);
-      const y = { comisaria: 232, juzgado: 258, plaza: 268, museo: 262, cafe: 310, laboratorio: 262 }[lugar]!;
-      s.add.text(lugar === 'laboratorio' ? x - 65 : lugar === 'comisaria' ? x - 60 : x, y, LUGARES[lugar]!.nombre.toUpperCase(), { fontFamily: FUENTE, fontSize: '24px', fontStyle: '800', color: lugar === 'juzgado' ? '#5d4438' : lugar === 'laboratorio' ? '#24464f' : '#ffffff' }).setOrigin(0.5).setDepth(1);
+      // Los rótulos van en el tejado, por encima de las cabezas, y se leen también de noche.
+      const y = { comisaria: 156, juzgado: 110, plaza: 200, museo: 116, cafe: 138, laboratorio: 170 }[lugar]!;
+      s.add.text(lugar === 'laboratorio' ? x - 60 : x, y, LUGARES[lugar]!.nombre, { fontFamily: FUENTE, fontSize: '24px', fontStyle: '800', color: '#f4f6f3', backgroundColor: '#0f2f36', padding: { x: 12, y: 5 }, resolution: nitidez }).setOrigin(0.5).setDepth(4);
       s.add.zone(x, 300, 480, 280).setInteractive({ useHandCursor: true }).on('pointerup', () => { if (lugar !== donde) alIr(lugar); });
     }
     // La noche cubre la ciudad, pero no a las personas ni las luces.
     noche = s.add.rectangle(total / 2, 200, total + 6000, 3000, 0x0b2440).setAlpha(0).setDepth(2);
     luces.setDepth(3).setAlpha(0);
   }
-  const x0 = (hueco: number) => { const orden = Math.ceil(hueco / 2) * (hueco % 2 ? -1 : 1); return orden * 86; };
+  const x0 = (hueco: number) => { const orden = Math.ceil(hueco / 2) * (hueco % 2 ? -1 : 1); return orden * 92; };
 
   /** En pantallas bajas la calle sube para que los botones de lugares no tapen los nombres. */
-  const medioY = () => ALTO / 2 + (escena && escena.scale.height < 420 ? 62 : 0);
+  const medioY = () => ALTO / 2 + (escena && escena.scale.height / nitidez < 420 ? 62 : 0);
+
+  /** Pone la foto cuando esté descargada. Hasta entonces se ven la sombra y el nombre. */
+  function vestir(s: Phaser.Scene, a: Actor, p: Persona) {
+    const poner = () => {
+      if (!a.caja.active || a.foto || !s.textures.exists(p.retrato)) return;
+      a.foto = s.add.image(0, 2, p.retrato).setOrigin(0.5, 1); a.foto.setScale(TALLA / a.foto.height);
+      a.caja.addAt(a.foto, 2); iluminar(a);
+      if (!quieto) s.tweens.add({ targets: a.foto, scaleY: a.foto.scaleY * 1.008, duration: 1500 + (numero(p.id) % 700), yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    };
+    if (s.textures.exists(p.retrato)) return poner();
+    s.load.once(`filecomplete-image-${p.retrato}`, poner); s.load.image(p.retrato, cuerpo(p.retrato)); s.load.start();
+  }
+  /** La luz del día también toca a las personas: cálida por la tarde, azulada de noche. */
+  let luz = 0xffffff;
+  const iluminar = (a: Actor) => a.foto?.setTint(luz);
 
   function pintar(e: EstadoCiudad) {
     const s = escena!, cambia = donde !== e.lugarId, primera = !donde;
     const h = (e.tick % 1440) / 60, oscuridad = h < 5 || h >= 21 ? 1 : h < 8 ? (8 - h) / 3 : h < 18 ? 0 : (h - 18) / 3;
     noche.setAlpha(oscuridad * 0.68); luces.setAlpha(oscuridad);
+    const mezcla = Phaser.Display.Color.Interpolate.RGBWithRGB(255, 244, 232, 176, 188, 218, 100, oscuridad * 100);
+    luz = Phaser.Display.Color.GetColor(mezcla.r, mezcla.g, mezcla.b); for (const a of actores.values()) iluminar(a);
     if (cambia) {
       donde = e.lugarId;
       for (const a of actores.values()) a.caja.destroy();
@@ -170,31 +155,33 @@ export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void, 
       let a = actores.get(id);
       if (!a) {
         const usados = new Set([...actores.values()].map((z) => z.hueco)); let hueco = id === e.yo ? 0 : 1; while (usados.has(hueco)) hueco++;
-        const marca = s.add.graphics(), g = s.add.graphics(); figura(g, p);
+        const marca = s.add.graphics(), sombra = s.add.graphics();
+        sombra.fillStyle(C.sombra, 0.16).fillEllipse(0, 0, 104, 18).fillStyle(C.sombra, 0.3).fillEllipse(0, 0, 72, 10);
         const nombre = s.add.text(0, 12, id === e.yo ? 'Tú' : p.nombre.split(' ')[0]!, { fontFamily: FUENTE, fontSize: '17px', fontStyle: '700', color: '#ffffff', backgroundColor: id === e.yo ? '#e23d28' : '#0f2f36', padding: { x: 7, y: 3 } }).setOrigin(0.5, 0);
         const destino = centro(donde) + x0(hueco), atras = hueco % 4 > 1;
-        const caja = s.add.container(destino, SUELO + (atras ? 24 : 52), [marca, g, nombre]).setDepth(atras ? 10 : 12);
-        caja.setSize(76, 170).setInteractive({ hitArea: new Phaser.Geom.Rectangle(0, -85, 76, 190), hitAreaCallback: Phaser.Geom.Rectangle.Contains, useHandCursor: id !== e.yo });
+        const caja = s.add.container(destino, SUELO + (atras ? 24 : 52), [sombra, marca, nombre]).setDepth(atras ? 10 : 12);
+        caja.setSize(80, TALLA).setInteractive({ hitArea: new Phaser.Geom.Rectangle(0, -TALLA / 2, 80, TALLA + 34), hitAreaCallback: Phaser.Geom.Rectangle.Contains, useHandCursor: id !== e.yo });
         if (id !== e.yo) caja.on('pointerup', () => alTocar(id));
         if (!cambia && !quieto) { caja.x += (hueco % 2 ? -1 : 1) * 420; caja.setAlpha(0); s.tweens.add({ targets: caja, x: destino, alpha: 1, duration: 1100, ease: 'Sine.easeOut' }); }
-        if (!quieto) s.tweens.add({ targets: g, scaleY: 1.015, duration: 1300 + (numero(id) % 600), yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-        a = { caja, marca, hueco }; actores.set(id, a);
+        a = { caja, marca, hueco, foto: null }; actores.set(id, a); vestir(s, a, p);
       }
-      a.marca.clear(); if (e.elegida === id) a.marca.lineStyle(4, 0xe23d28).strokeEllipse(0, 0, 80, 20);
+      a.marca.clear(); if (e.elegida === id) a.marca.lineStyle(4, 0xe23d28).strokeEllipse(0, 0, 104, 22);
     }
   }
   function encuadrar() {
     if (!escena) return;
-    const { width: w, height: h } = escena.scale, cam = escena.cameras.main;
-    cam.setZoom(Math.min(h / ALTO, Math.max(w / 860, h / 760)));
+    const w = escena.scale.width / nitidez, h = escena.scale.height / nitidez, cam = escena.cameras.main;
+    cam.setZoom(nitidez * Math.min(h / ALTO, Math.max(w / 860, h / 760)));
     if (donde) cam.centerOn(centro(donde), medioY());
   }
 
   const juego = new Phaser.Game({
     type: Phaser.AUTO, parent: raiz, backgroundColor: '#f08a6c', banner: false, disableContextMenu: false, audio: { noAudio: true },
-    scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' }, input: { keyboard: false }, fps: { limit: 30 }, render: { antialias: true },
+    scale: { mode: Phaser.Scale.NONE, width: raiz.clientWidth * nitidez, height: raiz.clientHeight * nitidez, zoom: 1 / nitidez }, input: { keyboard: false }, fps: { limit: 30 }, render: { antialias: true },
     scene: { create(this: Phaser.Scene) { escena = this; construir(this); this.cameras.main.centerOn(centro('plaza'), medioY()); encuadrar(); this.scale.on('resize', encuadrar); if (pendiente) pintar(pendiente); } },
   });
+  const mide = new ResizeObserver(() => { if (raiz.clientWidth && raiz.clientHeight) juego.scale.resize(raiz.clientWidth * nitidez, raiz.clientHeight * nitidez); });
+  mide.observe(raiz);
   return {
     actualizar(e) { pendiente = e; if (escena) pintar(e); },
     decir(id, texto) {
@@ -203,10 +190,10 @@ export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void, 
       frases.get(id)?.destroy();
       const t = s.add.text(0, 0, texto.length > 90 ? `${texto.slice(0, 88)}…` : texto, { fontFamily: FUENTE, fontSize: '16px', color: '#0c2228', wordWrap: { width: 190 }, align: 'center' }).setOrigin(0.5, 1);
       const f = s.add.graphics(); f.fillStyle(0xffffff).fillRoundedRect(-t.width / 2 - 11, -t.height - 9, t.width + 22, t.height + 18, 10).fillTriangle(-8, 8, 8, 8, 0, 19);
-      const globo = s.add.container(0, -188, [f, t]);
+      const globo = s.add.container(0, -TALLA - 20, [f, t]);
       a.caja.add(globo).setDepth(20); frases.set(id, globo);
       s.time.delayedCall(5500, () => { if (frases.get(id) === globo) { frases.delete(id); a.caja.setDepth(12); } globo.destroy(); });
     },
-    destruir() { juego.destroy(true); },
+    destruir() { mide.disconnect(); juego.destroy(true); },
   };
 }
