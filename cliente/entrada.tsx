@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { apariencia, ELENCO } from '../motores/elenco.ts';
 import type { Profesion } from '../spec/contratos.ts';
 import type { Sesion } from './principal.tsx';
-import { cuerpo, PROFESION, RECHAZO, rostro } from './textos.ts';
+import { cuerpo, escenario, PROFESION, RECHAZO, rostro } from './textos.ts';
 
 const enviar = async (ruta: string, datos: unknown): Promise<string | null> => {
   try {
@@ -36,7 +36,7 @@ export function Entrada({ sesion, alEntrar }: { sesion: Sesion; alEntrar(): Prom
   };
   return (
     <main className="entrada">
-      <div className="cartel" aria-hidden="true"><Cartel /><img key={cara.id} src={cuerpo(cara.id)} alt="" /></div>
+      <div className="cartel" aria-hidden="true"><img className="lugar" src={escenario('plaza', 'dia')} alt="" /><img className="figura" key={cara.id} src={cuerpo(cara.id)} alt="" /></div>
       <form onSubmit={entrar}>
         <h1>VIRALREALITY</h1>
         <p className="lema">El mundo no sigue un guion. Tú escribes la historia viviendo dentro de él.</p>
@@ -65,19 +65,3 @@ export function Entrada({ sesion, alEntrar }: { sesion: Sesion; alEntrar(): Prom
     </main>
   );
 }
-/** El museo al atardecer. Delante se coloca la apariencia elegida. */
-const Cartel = () => (
-  <svg viewBox="0 0 700 900" preserveAspectRatio="xMidYMax slice">
-    <defs><linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#e2674f" /><stop offset="1" stopColor="#f9d3b4" /></linearGradient>
-      <linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#1d4a52" /><stop offset="1" stopColor="#0c2228" /></linearGradient></defs>
-    <rect width="700" height="900" fill="url(#c)" /><circle cx="470" cy="330" r="120" fill="#fff0cf" />
-    <path d="M0 560V430h70v-60h80v90h60v-50h90v80h110v-90h80v70h90v-110h70v80h50v170z" fill="#d9917c" />
-    <path d="M70 660V440h560v220z" fill="#a04434" /><path d="M70 660V440h400v220z" fill="#c65a45" />
-    <path d="M225 440a125 125 0 0 1 250 0z" fill="#e3785f" /><path d="M350 315a125 125 0 0 1 125 125H350z" fill="#c65a45" />
-    <path d="M52 428h596v20H52z" fill="#f6dccb" />
-    {[110, 190, 460, 540].map((x) => <path key={x} d={`M${x} 610v-80a26 26 0 0 1 52 0v80z`} fill="#ffe3a0" stroke="#7d3226" strokeWidth="8" />)}
-    <path d="M300 660V540a50 50 0 0 1 100 0v120z" fill="#ffe3a0" stroke="#5e2419" strokeWidth="10" />
-    <path d="M0 655h700v245H0z" fill="url(#s)" /><path d="M306 660h88l150 240H156z" fill="#ffe3a0" opacity=".32" />
-    <path d="M52 900l22-420 12-2 6 422z" fill="#3a2a2a" /><path d="M80 480l-90-30 30-20zM80 480l100-20-40-24zM80 480l-60-90 50 20zM80 480l70-80-54 16z" fill="#173f3a" />
-  </svg>
-);

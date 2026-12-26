@@ -3,6 +3,7 @@ import type { Afirmacion, CategoriaIncidente, Disciplina, Encubrimiento, Enfoque
 /** Imágenes del elenco: de cuerpo entero y solo la cara. */
 export const cuerpo = (retrato: string) => `/assets/elenco/${retrato}.webp`;
 export const rostro = (retrato: string) => `/assets/elenco/${retrato}-cara.webp`;
+export const escenario = (lugar: string, luz: 'dia' | 'noche') => `/assets/escenarios/${lugar}-${luz}.webp`;
 export const LUGARES: Record<string, { nombre: string; en: string }> = {
   plaza: { nombre: 'Plaza Central', en: 'la Plaza Central' }, museo: { nombre: 'Museo', en: 'el Museo' }, cafe: { nombre: 'Café', en: 'el Café' },
   comisaria: { nombre: 'Comisaría', en: 'la Comisaría' }, laboratorio: { nombre: 'Laboratorio', en: 'el Laboratorio' }, juzgado: { nombre: 'Juzgado', en: 'el Juzgado' },

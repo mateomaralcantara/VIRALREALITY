@@ -66,7 +66,7 @@ export function Juego({ mundo: m, practica, alSalir }: { mundo: Mundo; practica:
         <Cara p={m.personas.get(v.yo.id)} /><span className="quien">{v.yo.nombre}, {profesion(v.yo.profesion).toLowerCase()}</span><button className="liso" onClick={() => { if (confirm('Si sales, tu personaje deja la ciudad y no podrás volver con él. Si solo quieres parar un rato, cierra la ventana. ¿Salir?')) alSalir(); }}>Salir</button>
       </header>
       <section className="escena" aria-label="Ciudad">
-        <Lienzo m={m} tick={tick} elegida={presente} alTocar={(id) => { setElegida(id); setZona('aqui'); }} alIr={(l) => void hacer('mundo.mover', { lugarId: l })} />
+        <Lienzo m={m} tick={tick} elegida={presente} alTocar={(id) => { setElegida(id); setZona('aqui'); }} />
         <nav ref={lugares} aria-label="Lugares">{['comisaria', 'juzgado', 'plaza', 'museo', 'cafe', 'laboratorio'].map((l) => (
           <button key={l} aria-current={l === v.yo.lugarId ? 'location' : undefined} className={v.casos.some((k) => k.lugarId === l && !k.estado.startsWith('cerrado')) ? 'conCaso' : ''}
             onClick={() => { if (l !== v.yo.lugarId) void hacer('mundo.mover', { lugarId: l }); }}>{LUGARES[l]!.nombre}</button>))}</nav>
@@ -88,13 +88,13 @@ export function Juego({ mundo: m, practica, alSalir }: { mundo: Mundo; practica:
   );
 }
 
-function Lienzo({ m, tick, elegida, alTocar, alIr }: { m: Mundo; tick: number; elegida: Id | null; alTocar(id: Id): void; alIr(l: Id): void }) {
+function Lienzo({ m, tick, elegida, alTocar }: { m: Mundo; tick: number; elegida: Id | null; alTocar(id: Id): void }) {
   const caja = useRef<HTMLDivElement>(null), ciudad = useRef<Ciudad | null>(null), [lista, setLista] = useState(false), [fallo, setFallo] = useState(false);
-  const toques = useRef({ alTocar, alIr }); toques.current = { alTocar, alIr };
+  const toque = useRef(alTocar); toque.current = alTocar;
   const dicho = useRef(-1);
   useEffect(() => {
     let viva = true;
-    import('./ciudad.ts').then((x) => (viva ? x.crearCiudad(caja.current!, (id) => toques.current.alTocar(id), (l) => toques.current.alIr(l)) : null))
+    import('./ciudad.ts').then((x) => (viva ? x.crearCiudad(caja.current!, (id) => toque.current(id)) : null))
       .then((c) => { if (!c) return; if (!viva) return c.destruir(); ciudad.current = c; setLista(true); }).catch((e) => { console.error(e); if (viva) setFallo(true); });
     return () => { viva = false; ciudad.current?.destruir(); ciudad.current = null; };
   }, []);
