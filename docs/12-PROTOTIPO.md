@@ -31,6 +31,8 @@ Con cuatro plazas quedan cubiertas tres disciplinas: presencia, materia y regist
 
 Entrada y ficha · ciudad 2D con chat · tablón de expedientes y plazas · mesa de investigación (evidencias, hipótesis, contradicciones) · juicio · panel mínimo de administración.
 
+El panel de administración queda pendiente. En **modo práctica**, personajes automáticos cubren los papeles que falten y 72 horas de juego pasan en 72 minutos. Usan las mismas órdenes que las personas y solo leen lo que esas órdenes les muestran.
+
 ## Orden de construcción
 
 | Paso | Resultado comprobable |
@@ -38,7 +40,7 @@ Entrada y ficha · ciudad 2D con chat · tablón de expedientes y plazas · mesa
 | 1 | Bus de comandos y eventos sobre `schema.sql`, con pruebas en PostgreSQL real |
 | 2 | Generador de rastros puro y 10.000 combinaciones verificadas |
 | 3 | Partida completa **por pruebas automáticas**, sin interfaz |
-| 4 | Salas, presencia y reconexión |
+| 4 | Tiempo real, sesiones y reconexión |
 | 5 | Interfaz React y ciudad Phaser |
 | 6 | Diez navegadores simulados juegan un caso entero |
 | 7 | Cinco partidas con personas |

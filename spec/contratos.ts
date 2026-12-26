@@ -19,6 +19,7 @@ export interface Comandos {
   'personaje.crear': { nombre: string; edadFicticia: number; profesion: Profesion; ficha: Record<string, unknown> };
   'mundo.mover': { lugarId: Id };
   'social.hablar': { texto: string; destinatarioId?: Id };
+  'rol.responder': { aceptar: boolean };                                             // oferta privada
   'incidente.planear': { categoria: CategoriaIncidente; lugarId: Id; enfoque: Enfoque; encubrimiento: Encubrimiento[] };
   'equipo.solicitar': { plazaId: Id };
   'investigacion.examinar': { casoId: Id; lugarId: Id };

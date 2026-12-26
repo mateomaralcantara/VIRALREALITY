@@ -18,13 +18,3 @@ export function azar(semilla: string) {
   };
   return { siguiente, entre, uno, mezclar };
 }
-
-/** JSON con claves ordenadas: el mismo contenido produce el mismo hash aunque pase por jsonb. */
-export function canonico(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(canonico).join(',')}]`;
-  if (v && typeof v === 'object') {
-    return `{${Object.entries(v).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : 1))
-      .map(([k, x]) => `${JSON.stringify(k)}:${canonico(x)}`).join(',')}}`;
-  }
-  return JSON.stringify(v);
-}

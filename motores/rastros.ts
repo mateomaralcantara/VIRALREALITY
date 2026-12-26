@@ -1,14 +1,9 @@
 // Crime Simulation: convierte decisiones abstractas en rastros. Función pura, sin base de datos ni reloj.
 import type { Disciplina, EntradaRastros, Rasgo, Rasgos, Rastro } from '../spec/contratos.ts';
-import { azar, canonico, sha256 } from './azar.ts';
+import { azar, sha256 } from './azar.ts';
+import { COSTO_ENCUBRIR, RASGOS, REGLAS, textoDelSello } from './reglas.ts';
 
-export const REGLAS = '1';
-export const COSTO_ENCUBRIR = 3;
-export const RASGOS: Record<Rasgo, readonly string[]> = {
-  calzado: ['botas', 'deportivas', 'formal', 'sandalias'],
-  fibra: ['lana', 'algodón', 'cuero', 'lino'],
-  gremio: ['puerto', 'artes', 'comercio', 'universidad'],
-};
+export { COSTO_ENCUBRIR, RASGOS, REGLAS };
 type DisciplinaPrototipo = 'presencia' | 'materia' | 'registro';
 const LEE: Record<DisciplinaPrototipo, Rasgo> = { presencia: 'calzado', materia: 'fibra', registro: 'gremio' };
 const BASE: Record<EntradaRastros['decisiones']['enfoque'], DisciplinaPrototipo[]> = {
@@ -19,7 +14,7 @@ const BASE: Record<EntradaRastros['decisiones']['enfoque'], DisciplinaPrototipo[
 export type RastroNuevo = Omit<Rastro, 'id'>;
 
 export const compromiso = (entrada: EntradaRastros, semilla: string) =>
-  sha256(`${REGLAS}|${semilla}|${canonico(entrada)}`);
+  sha256(textoDelSello(entrada, semilla));
 
 /**
  * Suelo de resolución: el autor deja siempre al menos tres rastros de tres disciplinas, y cada uno

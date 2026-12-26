@@ -3,11 +3,16 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Afirmacion, CategoriaIncidente, Comandos, Disciplina, EntradaRastros, Id } from '../spec/contratos.ts';
 import { azar } from '../motores/azar.ts';
 import { compromiso, COSTO_ENCUBRIR, generarRastros, REGLAS } from '../motores/rastros.ts';
-import { exigir, registrar, tick, transaccion, type Pool, type Reloj } from './base.ts';
+import { exigir, registrar, tick, transaccion, type Cliente, type Pool, type Reloj } from './base.ts';
 
 export const PLAZAS_CASO_MENOR = ['comandante', 'detective', 'criminalista', 'fiscal'];
 const DIFICULTAD: Record<CategoriaIncidente, number> = { sustraccion: 2, sabotaje: 3, fraude: 3, desaparicion: 4, chantaje: 4 };
 const DISPONIBLES: CategoriaIncidente[] = ['sustraccion', 'sabotaje'];
+
+/** Cada oferta aceptada vale para un solo incidente. */
+const CONSUMIDA = `exists (select 1 from verdad.oferta o join verdad.incidente i on i.autor_id=o.personaje_id where o.personaje_id=$1 and i.ocurrido >= o.creada)`;
+const vivo = async (c: Cliente, autor: Id) => !!(await c.query(`select 1 from verdad.incidente i left join juego.caso k on k.id=i.caso_id
+  where i.autor_id=$1 and (k.id is null or k.estado not like 'cerrado%')`, [autor])).rowCount;
 
 export function crearVerdad(pool: Pool, reloj: Reloj) {
   return {
@@ -15,18 +20,64 @@ export function crearVerdad(pool: Pool, reloj: Reloj) {
       await pool.query(`insert into verdad.rol_secreto(personaje_id, rol) values ($1,'antagonista') on conflict do nothing`, [personajeId]);
     },
 
+    /**
+     * Ofrece el papel secreto si no hay ninguna historia en marcha. Prefiere personas; si ninguna acepta,
+     * recurre a los `suplentes` (jugadores automáticos del modo práctica).
+     */
+    async ofrecer(candidatos: Id[], suplentes: Id[], plazoMs: number, pausaMs: number): Promise<Id | null> {
+      return transaccion(pool, async (c) => {
+        await c.query('select pg_advisory_xact_lock(7203)');
+        const ahora = reloj.ahora();
+        const { rows: [s] } = await c.query(`select
+          exists (select 1 from verdad.incidente i left join juego.caso k on k.id=i.caso_id where k.id is null or k.estado not like 'cerrado%') as viva,
+          exists (select 1 from verdad.oferta where (aceptada is null and vence > $1) or creada > $2) as reciente,
+          -- quien aceptó tiene un margen para actuar antes de que se le ofrezca a otra persona
+          exists (select 1 from verdad.oferta o where o.aceptada and o.creada > $3 and not exists (select 1 from verdad.incidente i where i.autor_id=o.personaje_id and i.ocurrido >= o.creada)) as preparando`,
+          [ahora, new Date(ahora.getTime() - pausaMs), new Date(ahora.getTime() - 2 * plazoMs)]);
+        if (s.viva || s.reciente || s.preparando) return null;
+        // No se insiste a quien lo rechazó o dejó pasar. Quien ya tuvo el papel queda al final de la cola.
+        const libres = async (ids: Id[]) => (await c.query(`select x as id from unnest($1::uuid[]) x left join verdad.oferta o on o.personaje_id=x
+          where o.personaje_id is null or o.aceptada order by o.creada nulls first, random() limit 1`, [ids])).rows[0]?.id as Id | undefined;
+        const elegido = await libres(candidatos) ?? await libres(suplentes);
+        if (!elegido) return null;
+        await c.query(`insert into verdad.oferta(personaje_id, creada, vence) values ($1,$2,$3)
+          on conflict (personaje_id) do update set creada=excluded.creada, vence=excluded.vence, aceptada=null`, [elegido, ahora, new Date(ahora.getTime() + plazoMs)]);
+        return elegido;
+      });
+    },
+
+    async responderOferta(personajeId: Id, aceptar: boolean) {
+      await transaccion(pool, async (c) => {
+        const r = await c.query('update verdad.oferta set aceptada=$2, creada=$3 where personaje_id=$1 and aceptada is null and vence > $3', [personajeId, aceptar, reloj.ahora()]);
+        exigir(r.rowCount, 'NO_DISPONIBLE');
+        if (aceptar) await c.query(`insert into verdad.rol_secreto(personaje_id, rol) values ($1,'antagonista')
+          on conflict (personaje_id) do update set cautela=excluded.cautela`, [personajeId]);
+      });
+    },
+
+    /** Lo que solo esta persona sabe de sí misma. */
+    async privadoDe(personajeId: Id): Promise<Privado> {
+      const { rows: [r] } = await pool.query(`select
+        exists (select 1 from verdad.oferta where personaje_id=$1 and aceptada is null and vence > $2) as oferta,
+        (select cautela from verdad.rol_secreto where personaje_id=$1) as cautela,
+        (exists (select 1 from verdad.rol_secreto where personaje_id=$1) and not ${CONSUMIDA}) as "puedePlanear",
+        exists (select 1 from verdad.incidente i left join juego.caso k on k.id=i.caso_id where i.autor_id=$1 and (k.id is null or k.estado not like 'cerrado%')) as "enMarcha",
+        array(select caso_id from verdad.incidente where autor_id=$1 and caso_id is not null and desclasificado is null) as propios`, [personajeId, reloj.ahora()]);
+      return r;
+    },
+
     async planear(actor: { id: Id; lugarId: Id }, comandoId: Id, d: Comandos['incidente.planear']) {
       return transaccion(pool, async (c) => {
         const rol = (await c.query('select cautela from verdad.rol_secreto where personaje_id=$1 for update', [actor.id])).rows[0];
         exigir(rol, 'NO_PERMITIDO');
         if ((await c.query('select 1 from verdad.incidente where autor_id=$1 and comando_id=$2', [actor.id, comandoId])).rowCount) return;
+        exigir(!(await c.query(`select ${CONSUMIDA} as si`, [actor.id])).rows[0].si || await vivo(c, actor.id), 'NO_PERMITIDO');
         exigir(DISPONIBLES.includes(d.categoria), 'NO_DISPONIBLE');
         exigir(d.lugarId === actor.lugarId, 'NO_PERMITIDO');
         const cartas = [...new Set(d.encubrimiento)];
         exigir(rol.cautela >= cartas.length * COSTO_ENCUBRIR, 'LIMITE');
         // Un incidente vivo por autor.
-        exigir(!(await c.query(`select 1 from verdad.incidente i left join juego.caso k on k.id=i.caso_id
-          where i.autor_id=$1 and (k.id is null or k.estado not like 'cerrado%')`, [actor.id])).rowCount, 'LIMITE');
+        exigir(!await vivo(c, actor.id), 'LIMITE');
 
         const ahora = reloj.ahora();
         const autor = (await c.query('select rasgos from juego.personaje where id=$1', [actor.id])).rows[0];
@@ -110,4 +161,5 @@ export function crearVerdad(pool: Pool, reloj: Reloj) {
     },
   };
 }
+export interface Privado { oferta: boolean; cautela: number | null; puedePlanear: boolean; enMarcha: boolean; propios: Id[] }
 export type Verdad = ReturnType<typeof crearVerdad>;

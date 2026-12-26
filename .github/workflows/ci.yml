@@ -18,3 +18,9 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run validar
+      - run: npm run construir
+      - run: npm run prueba:navegador
+        env: { VR_CAPTURAS: capturas }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: capturas, path: capturas }

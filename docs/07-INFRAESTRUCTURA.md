@@ -5,7 +5,7 @@
 ```
 Equipo de desarrollo o un servidor pequeño
 └─ docker compose
-   ├─ servidor   Node 22: HTTP, Colyseus y trabajador en un proceso
+   ├─ servidor   Node 22: HTTP, WebSocket y trabajador en un proceso
    ├─ cliente    archivos estáticos
    └─ postgres   PostgreSQL 16, volumen y copia diaria
 ```

@@ -12,7 +12,7 @@ type Ficha = Awaited<ReturnType<Mundo['bus']['directorio']>>[number];
 const encaja = (p: Ficha, l: Afirmacion) => !!l.rasgo && l.rasgo.valores.includes(p.rasgos[l.rasgo.cual]);
 const puntos = (p: Ficha, ls: Lectura[]) => ls.reduce((n, x) => n + (encaja(p, x.lectura) ? x.confianza / x.lectura.rasgo!.valores.length : 0), 0);
 
-export async function jugar(m: Mundo, semilla: string, contar: (linea: string) => void = () => {}) {
+export async function jugar(m: Mundo, semilla: string, contar: (linea: string) => void = () => {}, hastaJuicio = false) {
   const r = azar(semilla);
   const bien = async (p: Promise<Resultado>) => { const x = await p; if (!x.ok) throw new Error(`rechazado: ${x.codigo}`); return x.id!; };
   const eventos = async <K extends keyof Eventos>(quien: Id, tipo: K) =>
@@ -74,6 +74,8 @@ export async function jugar(m: Mundo, semilla: string, contar: (linea: string) =
   const acusacionId = await bien(m.pedir(equipo.fiscal, 'justicia.acusar', { casoId, acusadoId: acusado.id, evidenciaIds: pruebas.map((x) => x.evidenciaId) }));
   contar(`La fiscalía acusa a ${acusado.nombre}.`);
 
+  if (hastaJuicio) return { casoId, acusacionId, resultado: null, acerto: acusado.id === antagonista, selloValido: true, antagonista, equipo, vecinos, pruebas: pruebas.length };
+
   // Cada jurado pesa lo citado con su propia exigencia.
   for (const jurado of vecinos) {
     const cita = (await eventos(jurado, 'justicia.jurado_convocado'))[0];
@@ -90,7 +92,7 @@ export async function jugar(m: Mundo, semilla: string, contar: (linea: string) =
   const v = (await eventos(equipo.comandante, 'verdad.desclasificada'))[0]!, sello = (await eventos(equipo.comandante, 'incidente.descubierto'))[0]!.compromiso;
   const selloValido = compromiso(v.entrada as Parameters<typeof compromiso>[0], v.semilla) === sello;
   contar(`${nombre.get(v.autorId)} confiesa. El sello publicado al abrir el caso ${selloValido ? 'coincide' : 'NO coincide'}.`);
-  return { casoId, resultado, acerto: acusado.id === antagonista, selloValido, antagonista, equipo, vecinos, pruebas: pruebas.length };
+  return { casoId, acusacionId, resultado, acerto: acusado.id === antagonista, selloValido, antagonista, equipo, vecinos, pruebas: pruebas.length };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

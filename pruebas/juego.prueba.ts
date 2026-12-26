@@ -124,7 +124,7 @@ test('repetir un comando tras un corte no duplica, tampoco a la vez', con(async 
   assert.equal((await m.admin(`select count(*)::int n from juego.evento where tipo='mundo.movido'`)).rows[0].n, 1);
   const otra = await m.persona('Q');
   assert.deepEqual(await m.pedir(otra, 'mundo.mover', { lugarId: 'museo' }, idc), OK, 'el id de otra persona no colisiona');
-  assert.equal((await m.bus.directorio()).find((x) => x.id === otra)!.lugarId, 'museo');
+  assert.equal((await m.bus.vista(otra))!.yo.lugarId, 'museo');
 }));
 
 test('actividad simultánea en un caso: sin interbloqueos y con la cadena íntegra', con(async (m) => {
@@ -206,4 +206,58 @@ test('un incidente vivo por autor, en su sitio y con cautela limitada', con(asyn
 test('no se admiten personajes menores de edad', con(async (m) => {
   const { crearPersonaje } = await import('../servidor/mundo.ts');
   await assert.rejects(crearPersonaje(m.juego, m.reloj, null, { nombre: 'Menor', edadFicticia: 17, profesion: 'ciudadano' }), /DATOS_INVALIDOS/);
+}));
+
+test('oferta privada: rechazar no deja huella, aceptar vale para un solo incidente', con(async (m) => {
+  const a = await m.persona('Ana'), b = await m.persona('Beto');
+  assert.deepEqual(await m.pedir(a, 'rol.responder', { aceptar: true }), NO('NO_DISPONIBLE'), 'sin oferta');
+  assert.equal(await m.verdad.ofrecer([a], [b], HORA, HORA), a);
+  assert.equal(await m.verdad.ofrecer([a], [b], HORA, HORA), null, 'una oferta a la vez');
+  assert.deepEqual([(await m.verdad.privadoDe(a)).oferta, (await m.verdad.privadoDe(b)).oferta], [true, false]);
+  assert.deepEqual(await m.pedir(a, 'rol.responder', { aceptar: false }), OK);
+  assert.equal((await m.verdad.privadoDe(a)).oferta, false);
+  assert.equal((await m.admin(`select count(*)::int n from juego.comando`)).rows[0].n, 0);
+  m.avanzar(2 * HORA);
+  assert.equal(await m.verdad.ofrecer([a], [b], HORA, HORA), b, 'no se insiste a quien rechazó');
+  assert.deepEqual(await m.pedir(b, 'rol.responder', { aceptar: true }), OK);
+  await m.pedir(b, 'mundo.mover', { lugarId: 'museo' });
+  assert.equal((await m.verdad.privadoDe(b)).puedePlanear, true);
+  assert.deepEqual(await m.pedir(b, 'incidente.planear', plan()), OK);
+  assert.deepEqual(await m.pedir(b, 'incidente.planear', plan()), NO('LIMITE'));
+  await m.admin(`insert into juego.caso(id, codigo, categoria, lugar_id, estado, tick_apertura, dificultad) values ('00000000-0000-4000-8000-000000000001','VR-X','sustraccion','museo','cerrado_condena',1,2)`);
+  await m.admin(`update verdad.incidente set caso_id='00000000-0000-4000-8000-000000000001'`);
+  assert.equal((await m.verdad.privadoDe(b)).puedePlanear, false);
+  assert.deepEqual(await m.pedir(b, 'incidente.planear', plan()), NO('NO_PERMITIDO'));
+}));
+
+test('jurado ausente: se le sustituye una vez y su voto tardío no cuenta', con(async (m) => {
+  const { sustituirJurados } = await import('../servidor/trabajos.ts');
+  const r = await jugar(m, 'suplentes', undefined, true);
+  const antes = (await m.admin('select jurado_id from juego.voto_jurado')).rows.map((x) => x.jurado_id as Id);
+  assert.equal(await sustituirJurados(m.juego, m.reloj), 0, 'aún tienen tiempo');
+  m.avanzar(24 * HORA);
+  const n = (await Promise.all([sustituirJurados(m.juego, m.reloj), sustituirJurados(m.juego, m.reloj)])).reduce((a, b) => a + b);
+  assert.ok(n >= 1);
+  const ahora = (await m.admin('select jurado_id from juego.voto_jurado')).rows.map((x) => x.jurado_id as Id);
+  assert.deepEqual([ahora.length, new Set(ahora).size], [3, 3]);
+  const fuera = antes.find((x) => !ahora.includes(x))!;
+  assert.deepEqual(await m.pedir(fuera, 'justicia.votar', { acusacionId: r.acusacionId, voto: 'condena' }), NO('NO_PERMITIDO'));
+  for (const j of ahora) assert.deepEqual(await m.pedir(j, 'justicia.votar', { acusacionId: r.acusacionId, voto: 'condena' }), OK);
+  assert.equal(await estado(m), 'cerrado_condena');
+}));
+
+test('un caso frío lo retoma otra unidad y conserva lo compartido', con(async (m) => {
+  const { casoId, equipo } = await conCaso(m);
+  await m.pedir(equipo.detective, 'mundo.mover', { lugarId: 'museo' }); await m.pedir(equipo.detective, 'investigacion.examinar', { casoId, lugarId: 'museo' });
+  const evidenciaId = (await m.bus.eventosDe(equipo.detective)).filter((e) => e.tipo === 'evidencia.descubierta').map((e) => (e.datos as { evidenciaId: Id }).evidenciaId)[0]!;
+  await m.pedir(equipo.detective, 'evidencia.analizar', { evidenciaId }); await m.pedir(equipo.detective, 'evidencia.compartir', { evidenciaId });
+  m.avanzar(400 * HORA); await m.evaluar();
+  assert.equal(await estado(m), 'frio');
+  const libres = (await m.bus.plazasLibres(casoId)).filter((p) => p.obligatoria);
+  assert.equal(libres.length, 4);
+  let nueva!: Id;
+  for (const p of libres) { const q = await m.persona(`N ${p.profesion}`, p.profesion); if (p.profesion === 'detective') nueva = q; assert.deepEqual(await m.pedir(q, 'equipo.solicitar', { plazaId: p.id }), OK); }
+  assert.equal(await estado(m), 'activo');
+  assert.ok((await m.bus.eventosDe(nueva)).some((e) => e.tipo === 'evidencia.compartida'));
+  assert.ok(!(await m.bus.eventosDe(equipo.detective)).some((e) => e.tipo === 'evidencia.compartida'), 'quien ya no está en el equipo deja de verla');
 }));

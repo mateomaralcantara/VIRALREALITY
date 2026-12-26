@@ -16,7 +16,7 @@
 Cliente (React + Phaser)
    │ comando {comandoId, tipo, datos}            ▲ solo eventos de su audiencia
    ▼                                             │
-Sala Colyseus: presencia, posición, chat ────────┤
+WebSocket: vista propia de cada personaje ───────┤
    ▼                                             │
 Bus de comandos: sesión → permiso → regla → transacción
    │                     │
@@ -29,14 +29,18 @@ eventos, casos
 Trabajador: evaluación 72 h, noticias, IA con presupuesto, cine
 ```
 
-El estado sincronizado de Colyseus contiene **solo presencia pública**. Los datos secretos nunca entran en él, ni siquiera filtrados: así un fallo de filtro no puede revelar al antagonista.
+**No hay estado compartido entre clientes.** El servidor calcula para cada personaje lo que tiene derecho a ver y se lo envía solo a él. Quién está en un lugar es una pista: publicarlo a todos señalaría al antagonista.
+
+**Quien se marcha no bloquea a nadie.** Salir libera su plaza al momento. En modo práctica también se libera a los tres minutos de cerrar la ventana.
+
+**Cambio respecto al diseño inicial:** se descartó Colyseus. Su ventaja es sincronizar un estado común, que aquí sería una fuga; la reconexión se resuelve releyendo los eventos propios, y basta `ws`.
 
 ## Tecnología
 
 | Pieza | Elección | Motivo |
 |---|---|---|
-| Lenguaje | TypeScript, Node 22+ | Colyseus 0.18 exige Node 22 |
-| Tiempo real | Colyseus 0.18 (MIT) | Salas, reconexión y presencia resueltas |
+| Lenguaje | TypeScript, Node 22.18+ | Ejecuta TypeScript sin compilar el servidor |
+| Tiempo real | WebSocket con `ws` (MIT) | Cada conexión recibe solo la vista de su personaje |
 | Cliente | React + Phaser 4 con Vite | Phaser para la ciudad, React para expedientes y paneles |
 | Datos | PostgreSQL 16 | Transacciones, roles y bloqueo; todo el dominio vive aquí |
 | Trabajos | Cola en PostgreSQL (`for update skip locked`) | Evita un servicio más; sobrevive a reinicios |
@@ -78,7 +82,7 @@ El estado sincronizado de Colyseus contiene **solo presencia pública**. Los dat
 La actual, más simple, está en el [README](../README.md). Se dividirá cuando exista el cliente.
 
 ```
-apps/servidor   Colyseus, bus de comandos, trabajador
+apps/servidor   red, bus de comandos, trabajador
 apps/cliente    React + Phaser
 apps/admin      Panel, desde la fase 2
 motores/*       Un paquete por motor: contrato, lógica, pruebas

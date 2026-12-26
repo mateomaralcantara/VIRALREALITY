@@ -22,6 +22,7 @@ La fuente es [`spec/contratos.ts`](../spec/contratos.ts), que compila en modo es
 | Matchmaking | `equipo.solicitar` | `caso.abierto`, `equipo.plaza_ocupada`, `caso.activado` | `incidente.descubierto`, `investigacion.evaluada` |
 | Evidence | `investigacion.examinar`, `evidencia.*` | `evidencia.*` | `caso.activado` |
 | Investigation | `hipotesis.*`, `investigacion.preguntar`, `investigacion.declarar` | `testimonio.registrado`, `contradiccion.detectada`, `investigacion.evaluada` | `evidencia.compartida` |
+| Antagonist | `rol.responder` (oferta privada) | — | — |
 | Justice | `justicia.*`, `hipotesis.cerrar` | `justicia.acusado`, `justicia.resuelto` | `contradiccion.detectada` |
 | News | — | `noticia.publicada` | eventos públicos |
 | Cinema | `cine.autorizar` | — | `justicia.resuelto` |

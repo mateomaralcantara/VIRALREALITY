@@ -7,19 +7,34 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "tipos": "tsc",
+    "construir": "vite build",
+    "jugar": "npm run -s construir && node servidor/principal.ts",
+    "tipos": "tsc && tsc -p cliente",
     "prueba": "node --test \"pruebas/*.prueba.ts\"",
     "prueba:esquema": "./spec/probar-esquema.sh",
+    "prueba:navegador": "node pruebas/navegador.ts",
     "partida": "node pruebas/partida.ts",
     "validar": "npm run tipos && npm run prueba:esquema && npm run prueba"
   },
   "dependencies": {
     "pg": "^8.23.1",
+    "ws": "^8.23.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@fontsource-variable/archivo": "^6.0.0",
     "@types/node": "^22.20.8",
     "@types/pg": "^8.23.1",
-    "typescript": "^7.1.2"
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.4.0",
+    "embedded-postgres": "^16.16.0-beta.19",
+    "phaser": "^4.3.0",
+    "playwright-core": "^1.63.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
   }
 }

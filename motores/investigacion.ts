@@ -3,9 +3,9 @@ import type { Afirmacion, Id, Medida } from '../spec/contratos.ts';
 
 export interface Declaracion { id: Id; afirmacion: Afirmacion }
 
-/** Dos declaraciones chocan si sitúan a la misma persona en dos lugares durante el mismo intervalo. */
+/** «Vi a X en el café» y «estuve en el café» sitúan a alguien. Dos declaraciones chocan si sitúan a la misma persona en dos lugares durante el mismo intervalo. */
 export function seContradicen(a: Afirmacion, b: Afirmacion): boolean {
-  const situa = (x: Afirmacion) => (x.predicado === 'estuvo_en' && x.sujetoId && x.objetoId
+  const situa = (x: Afirmacion) => ((x.predicado === 'estuvo_en' || x.predicado === 'vio_a') && x.sujetoId && x.objetoId
     && x.desdeTick !== undefined && x.hastaTick !== undefined ? { q: x.sujetoId, l: x.objetoId, d: x.desdeTick, h: x.hastaTick } : null);
   const p = situa(a), q = situa(b);
   return !!p && !!q && p.q === q.q && p.l !== q.l && p.d < q.h && q.d < p.h;

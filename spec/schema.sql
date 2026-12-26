@@ -9,6 +9,7 @@ do $$ begin
   if not exists (select from pg_roles where rolname='vr_juego')   then create role vr_juego nologin;   end if;
   if not exists (select from pg_roles where rolname='vr_verdad')  then create role vr_verdad nologin;  end if;
   if not exists (select from pg_roles where rolname='vr_agentes') then create role vr_agentes nologin; end if;
+  if not exists (select from pg_roles where rolname='vr_cuenta')  then create role vr_cuenta nologin;  end if;
 end $$;
 
 create schema cuenta; create schema juego; create schema verdad;
@@ -17,9 +18,13 @@ create schema cuenta; create schema juego; create schema verdad;
 create table cuenta.usuario (
   id uuid primary key default gen_random_uuid(),
   correo text unique,
+  declaro_mayoria timestamptz,                                 -- declaración propia; la beta exigirá verificación
   nacimiento_verificado boolean not null default false,
   estado text not null default 'activo' check (estado in ('activo','suspendido','borrado')),
   creado timestamptz not null default now()
+);
+create table cuenta.sesion (                                    -- se guarda la huella, nunca el valor
+  huella text primary key, usuario_id uuid not null references cuenta.usuario, expira timestamptz not null
 );
 create table cuenta.consentimiento (
   id uuid primary key default gen_random_uuid(),
@@ -117,6 +122,8 @@ create table juego.caso (
   activado timestamptz, proxima_evaluacion timestamptz
 );
 alter table juego.evento add foreign key (caso_id) references juego.caso;
+create unique index personaje_nombre on juego.personaje (lower(nombre));   -- nadie puede hacerse pasar por otro
+create unique index personaje_por_usuario on juego.personaje (usuario_id);
 create index evento_por_caso on juego.evento(caso_id, seq);
 create table juego.plaza (
   id uuid primary key default gen_random_uuid(),
@@ -167,6 +174,7 @@ create unique index una_acusacion_viva on juego.acusacion(caso_id) where resulta
 create table juego.voto_jurado (
   acusacion_id uuid references juego.acusacion, jurado_id uuid references juego.personaje,
   voto text check (voto in ('condena','absolucion')),          -- null = convocado, aún sin votar
+  convocado timestamptz not null default now(),
   primary key (acusacion_id, jurado_id)
 );
 
@@ -185,6 +193,10 @@ create table juego.ia_llamada (
 create table verdad.rol_secreto (
   personaje_id uuid primary key references juego.personaje, rol text not null check (rol in ('antagonista')),
   cautela int not null default 10 check (cautela >= 0)
+);
+create table verdad.oferta (                                    -- papel secreto ofrecido en privado
+  personaje_id uuid primary key references juego.personaje, creada timestamptz not null, vence timestamptz not null,
+  aceptada boolean
 );
 create table verdad.incidente (
   id uuid primary key default gen_random_uuid(),
@@ -219,7 +231,7 @@ begin
   update juego.plaza set ocupante_id = p_personaje, ocupada = p_ahora where id = p_plaza and ocupante_id is null;
   if not found then return null; end if;
   update juego.caso set estado='activo', activado=p_ahora, proxima_evaluacion=p_ahora+p_periodo
-   where id = v_caso and estado='convocatoria'
+   where id = v_caso and estado in ('convocatoria','frio')
      and not exists (select from juego.plaza where caso_id=v_caso and obligatoria and ocupante_id is null);
   return case when found then 'activado' else 'ocupada' end;
 end $$;
@@ -250,6 +262,9 @@ create view juego.contexto_agentes as
 
 -- ───────────── permisos: denegar por defecto ─────────────
 revoke all on schema cuenta, juego, verdad from public;
+grant usage on schema cuenta to vr_cuenta;
+grant select, insert on cuenta.usuario, cuenta.sesion to vr_cuenta;
+grant update (expira) on cuenta.sesion to vr_cuenta;
 revoke all on all functions in schema juego from public;
 grant usage on schema juego to vr_juego, vr_verdad, vr_agentes;
 grant usage on schema verdad to vr_verdad;
@@ -259,6 +274,7 @@ grant select, insert on juego.evento to vr_verdad;
 grant select on juego.lugar, juego.personaje, juego.caso to vr_verdad;
 grant select, insert on all tables in schema verdad to vr_verdad;
 grant update (cautela) on verdad.rol_secreto to vr_verdad;
+grant update (aceptada, creada, vence) on verdad.oferta to vr_verdad;
 grant update (caso_id, desclasificado) on verdad.incidente to vr_verdad;  -- autor, semilla y decisiones son inmutables
 grant execute on function juego.ocupar_plaza, juego.ia_reservar, juego.encadenar to vr_juego;
 grant execute on function juego.encadenar, juego.abrir_caso to vr_verdad;

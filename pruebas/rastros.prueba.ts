@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { EntradaRastros, Rasgos } from '../spec/contratos.ts';
-import { azar, canonico } from '../motores/azar.ts';
+import { azar } from '../motores/azar.ts';
+import { canonico } from '../motores/reglas.ts';
 import { evaluar, seContradicen, type ActividadPeriodo } from '../motores/investigacion.ts';
 import { compromiso, generarRastros, RASGOS } from '../motores/rastros.ts';
 

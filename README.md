@@ -4,32 +4,48 @@
 
 Universo multijugador persistente donde las historias surgen de lo que hacen sus participantes. La primera modalidad es la investigación criminal, completamente ficticia.
 
-**Estado: el núcleo del servidor funciona; todavía no hay interfaz.** Una partida completa se juega por pruebas automáticas: incidente, expediente, equipo, evidencias, acusación, jurado y veredicto. Aún no pueden jugar personas.
+**Estado: ya se puede jugar desde el navegador.** El modo práctica completa con personajes automáticos los papeles que falten. Todavía no se ha probado con un grupo de personas.
 
-## Ver una partida
+## Jugar
 
-Requiere Node 22.18 o posterior y Docker (o un PostgreSQL 16 propio).
-
-```bash
-docker compose up -d --wait
-```
+Requiere [Node](https://nodejs.org) 22.18 o posterior. No hace falta Docker ni instalar una base de datos.
 
 ```bash
 npm ci
 ```
 
 ```bash
-PGHOST=localhost PGUSER=postgres npm run partida
+npm run jugar
 ```
 
-En PowerShell, define antes las variables con `$env:PGHOST='localhost'; $env:PGUSER='postgres'` y ejecuta `npm run partida`.
+Abre `http://localhost:3000`, crea un personaje y espera: en uno o dos minutos ocurrirá algo. Para jugar con varias personas en el mismo equipo, usa ventanas privadas o navegadores distintos. La partida se guarda en `.datos/`; para empezar otra:
 
-Cada ejecución crea una base desechable, narra una historia distinta y la borra. Los jugadores automáticos solo ven lo que vería una persona en su lugar.
+```bash
+npm run jugar -- --de-cero
+```
+
+**Con otras personas de tu red** hay que fijar un código de invitación. En macOS y Linux:
+
+```bash
+HOST=0.0.0.0 VR_INVITACION=un-codigo-largo npm run jugar
+```
+
+En PowerShell, define antes `$env:HOST='0.0.0.0'; $env:VR_INVITACION='un-codigo-largo'` y ejecuta `npm run jugar`. Úsalo solo en una red de confianza: sin HTTPS, el tráfico no va cifrado.
+
+El modo real (`VR_MODO=real`, sin automáticos ni tiempo acelerado) exige HTTPS por delante y tres conexiones de base de datos con roles distintos: `VR_URL_JUEGO`, `VR_URL_VERDAD` y `VR_URL_CUENTA`. No se ha desplegado todavía.
 
 ## Comprobarlo todo
 
+Las pruebas necesitan un PostgreSQL 16 propio. Con Docker: `docker compose up -d --wait`.
+
 ```bash
 PGHOST=localhost PGUSER=postgres npm run validar
+```
+
+Diez navegadores que juegan un caso entero (necesita Chrome):
+
+```bash
+npm run construir && PGHOST=localhost PGUSER=postgres npm run prueba:navegador
 ```
 
 Ejecuta los tipos, las comprobaciones del esquema y las pruebas. La parte del esquema es un script de Bash y necesita `psql`; en Windows, úsala desde WSL.
@@ -41,16 +57,23 @@ Ejecuta los tipos, las comprobaciones del esquema y las pruebas. La parte del es
 | 1. Bus de comandos y registro de eventos | Hecho |
 | 2. Generador de rastros, 10.000 casos verificados | Hecho |
 | 3. Partida completa por pruebas automáticas | Hecho |
-| 4. Salas en tiempo real y sesiones | Pendiente |
-| 5. Interfaz y ciudad 2D | Pendiente |
-| 6. Partida con diez navegadores | Pendiente |
+| 4. Tiempo real, sesiones y reconexión | Hecho |
+| 5. Interfaz y ciudad 2D | Hecho |
+| 6. Partida con diez navegadores | Hecho |
 | 7. Partidas con personas | Pendiente |
 
-**Límites conocidos:** un jurado ausente deja el juicio esperando; un caso «frío» aún no puede retomarse; los personajes secundarios no responden preguntas; `cine.autorizar` está definido, pero no implementado.
+**Límites conocidos:**
+
+- Salir de la sesión, borrar las cookies o cambiar de navegador hace perder el personaje: aún no hay cuentas con correo.
+- La mayoría de edad es una declaración, no una verificación.
+- Los personajes automáticos contestan preguntas, pero no conversan.
+- Los mensajes retenidos por contener datos de contacto no tienen todavía panel de revisión.
+- `cine.autorizar` está definido, pero no implementado.
 
 ```
+cliente/   interfaz: ciudad en Phaser y paneles en React
 motores/   lógica pura: rastros, azar repetible, contradicciones, evaluación
-servidor/  bus de comandos, módulo de verdad, trabajos periódicos
+servidor/  red, bus de comandos, módulo de verdad, automáticos y trabajos periódicos
 spec/      esquema SQL y contratos
 pruebas/   pruebas y jugadores automáticos
 ```

@@ -1,5 +1,5 @@
 // Trabajos periódicos. Repetirlos o ejecutarlos en paralelo no duplica efectos.
-import type { Id } from '../spec/contratos.ts';
+import type { Eventos, Id } from '../spec/contratos.ts';
 import { evaluar } from '../motores/investigacion.ts';
 import { registrar, transaccion, type Pool, type Reloj } from './base.ts';
 
@@ -41,6 +41,8 @@ export async function evaluarPendientes(pool: Pool, reloj: Reloj): Promise<numbe
 
     if (r.medidas.includes('pasar_a_frio')) {
       await c.query(`update juego.caso set estado='frio', proxima_evaluacion=null where id=$1`, [casoId]);
+      // Todas las plazas quedan libres: otra unidad puede tomar el caso y conserva lo compartido.
+      await c.query('update juego.plaza set ocupante_id=null, ocupada=null where caso_id=$1', [casoId]);
     } else {
       // Tras una caída larga se evalúa cada periodo perdido, uno a uno.
       await c.query('update juego.caso set proxima_evaluacion=$2 where id=$1', [casoId, new Date(fin.getTime() + PERIODO_MS)]);
@@ -57,4 +59,28 @@ export async function evaluarPendientes(pool: Pool, reloj: Reloj): Promise<numbe
     return true;
   })) n++;
   return n;
+}
+
+/** Sustituye a quien fue convocado como jurado y no ha votado a tiempo. */
+export async function sustituirJurados(pool: Pool, reloj: Reloj, plazoMs = 24 * 3_600_000): Promise<number> {
+  return transaccion(pool, async (c) => {
+    const ahora = reloj.ahora();
+    const { rows } = await c.query(`select v.acusacion_id, v.jurado_id, a.caso_id, a.acusado_id, a.evidencias from juego.voto_jurado v
+      join juego.acusacion a on a.id=v.acusacion_id where a.resultado is null and v.voto is null and v.convocado <= $1
+      order by v.acusacion_id for no key update of a skip locked`, [new Date(ahora.getTime() - plazoMs)]);
+    const avisos = [];
+    for (const v of rows) {
+      const { rows: [nuevo] } = await c.query(`select id from juego.personaje p where usuario_id is not null and ficha->>'retirado' is null and id<>$2
+        and not exists (select 1 from juego.plaza z where z.caso_id=$1 and z.ocupante_id=p.id)
+        and not exists (select 1 from juego.voto_jurado j where j.acusacion_id=$3 and j.jurado_id=p.id) order by random() limit 1`, [v.caso_id, v.acusado_id, v.acusacion_id]);
+      if (!nuevo) continue;
+      const r = await c.query('update juego.voto_jurado set jurado_id=$3, convocado=$4 where acusacion_id=$1 and jurado_id=$2 and voto is null', [v.acusacion_id, v.jurado_id, nuevo.id, ahora]);
+      if (!r.rowCount) continue;
+      const { rows: ev } = await c.query('select lectura from juego.evidencia where id = any($1)', [v.evidencias]);
+      const datos: Eventos['justicia.jurado_convocado'] = { casoId: v.caso_id, acusacionId: v.acusacion_id, acusadoId: v.acusado_id, evidencias: ev.map((e) => e.lectura) };
+      avisos.push({ tipo: 'justicia.jurado_convocado' as const, audiencia: 'personajes' as const, casoId: v.caso_id as Id, testigos: [nuevo.id as Id], datos });
+    }
+    await registrar(c, ahora, avisos);
+    return avisos.length;
+  });
 }

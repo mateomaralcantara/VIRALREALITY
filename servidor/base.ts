@@ -9,7 +9,7 @@ export class Rechazado extends Error {
 export const exigir: (ok: unknown, codigo: Rechazo) => asserts ok = (ok, codigo) => { if (!ok) throw new Rechazado(codigo); };
 
 /** Cada pool trabaja con un rol. En producción son dos usuarios de base de datos con credenciales distintas. */
-export function abrirPool(rol: 'vr_juego' | 'vr_verdad', conexion: string | undefined, max = 10) {
+export function abrirPool(rol: 'vr_juego' | 'vr_verdad' | 'vr_cuenta', conexion: string | undefined, max = 10) {
   const pool = new pg.Pool({ ...(conexion ? { connectionString: conexion } : {}), options: `-c role=${rol}`, max });
   pool.on('error', (e) => console.error(`[base:${rol}]`, e.message));
   return pool;

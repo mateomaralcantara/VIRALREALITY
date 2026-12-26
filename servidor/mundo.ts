@@ -18,16 +18,21 @@ export async function sembrarCiudad(pool: Pool) {
 }
 
 /** usuarioId null crea un personaje secundario. Los rasgos los asigna el servidor. */
-export async function crearPersonaje(pool: Pool, reloj: Reloj, usuarioId: Id | null, d: { nombre: string; edadFicticia: number; profesion: Profesion }): Promise<Id> {
+export async function crearPersonaje(pool: Pool, reloj: Reloj, usuarioId: Id | null, d: { nombre: string; edadFicticia: number; profesion: Profesion; ficha?: Record<string, string> }): Promise<Id> {
   const nombre = d.nombre.trim();
   exigir(nombre.length >= 2 && nombre.length <= 40 && Number.isInteger(d.edadFicticia) && d.edadFicticia >= 18 && d.edadFicticia <= 99, 'DATOS_INVALIDOS');
+  exigir(/^[\p{L}\p{M}\d .,'’-]+$/u.test(nombre), 'DATOS_INVALIDOS');
   const rasgos = Object.fromEntries(Object.entries(RASGOS).map(([k, v]) => [k, v[randomInt(v.length)]])) as Rasgos;
   const id = randomUUID();
   await transaccion(pool, async (c) => {
     exigir((await c.query('select 1 from juego.profesion where id=$1', [d.profesion])).rowCount, 'DATOS_INVALIDOS');
-    await c.query(`insert into juego.personaje(id, usuario_id, nombre, edad_ficticia, profesion_id, rasgos, lugar_id) values ($1,$2,$3,$4,$5,$6,'plaza')`,
-      [id, usuarioId, nombre, d.edadFicticia, d.profesion, rasgos]);
+    await c.query(`insert into juego.personaje(id, usuario_id, nombre, edad_ficticia, profesion_id, rasgos, ficha, lugar_id) values ($1,$2,$3,$4,$5,$6,$7,'plaza')`,
+      [id, usuarioId, nombre, d.edadFicticia, d.profesion, rasgos, d.ficha ?? {}]);
     await registrar(c, reloj.ahora(), [{ tipo: 'personaje.creado', audiencia: 'publica', actorId: id, lugarId: 'plaza', datos: { personajeId: id, profesion: d.profesion } }]);
   });
   return id;
+}
+
+export async function personajeDe(pool: Pool, usuarioId: Id): Promise<Id | null> {
+  return (await pool.query('select id from juego.personaje where usuario_id=$1', [usuarioId])).rows[0]?.id ?? null;
 }

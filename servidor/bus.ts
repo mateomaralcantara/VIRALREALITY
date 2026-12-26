@@ -17,6 +17,7 @@ const afirmacion = z.strictObject({
 const FORMAS = {
   'mundo.mover': z.strictObject({ lugarId: lugar }),
   'social.hablar': z.strictObject({ texto: z.string().trim().min(1).max(500), destinatarioId: id.optional() }),
+  'rol.responder': z.strictObject({ aceptar: z.boolean() }),
   'incidente.planear': z.strictObject({
     categoria: z.enum(['sustraccion', 'sabotaje', 'fraude', 'desaparicion', 'chantaje']), lugarId: lugar,
     enfoque: z.enum(['rapido', 'paciente', 'con_complice']),
@@ -36,6 +37,9 @@ const FORMAS = {
   'justicia.confesar': z.strictObject({ casoId: id }),
 } satisfies Partial<{ [K in keyof Comandos]: z.ZodType }>;
 type Tipo = keyof typeof FORMAS;
+type Secreto = 'rol.responder' | 'incidente.planear' | 'justicia.confesar';
+const SECRETOS: readonly Tipo[] = ['rol.responder', 'incidente.planear', 'justicia.confesar'] satisfies Secreto[];
+const esSecreto = (t: Tipo): t is Secreto => SECRETOS.includes(t);
 
 interface Actor { id: Id; profesion: Profesion; disciplina: Disciplina | null; lugarId: Id }
 interface Contexto { c: Cliente; actor: Actor; ahora: Date; emitir(...e: EventoNuevo[]): void }
@@ -49,10 +53,10 @@ async function comoMiembro(x: Contexto, casoId: Id, profesion?: Profesion) {
   exigir(caso && (!profesion || x.actor.profesion === profesion), 'NO_PERMITIDO');
 }
 /** Contacto real o enlaces no se publican: quedan para revisión humana. */
-const retener = (t: string) => /https?:|www\.|\S+@\S+\.\S+|(?:\d[\s().-]?){8,}/i.test(t);
+export const retener = (t: string) => /https?:|www\.|\S+@\S+\.\S+|(?:\d[\s().-]?){8,}/i.test(t);
 
 export function crearBus(pool: Pool, verdad: Verdad, reloj: Reloj) {
-  const manejadores: { [K in Exclude<Tipo, 'incidente.planear' | 'justicia.confesar'>]: Manejador<K> } = {
+  const manejadores: { [K in Exclude<Tipo, Secreto>]: Manejador<K> } = {
     async 'mundo.mover'(x, { lugarId }) {
       exigir(lugarId !== x.actor.lugarId && await uno(x.c, 'select 1 from juego.lugar where id=$1', [lugarId]), 'NO_DISPONIBLE');
       const { rows } = await x.c.query('select id from juego.personaje where lugar_id = any($1)', [[x.actor.lugarId, lugarId]]);
@@ -73,7 +77,7 @@ export function crearBus(pool: Pool, verdad: Verdad, reloj: Reloj) {
 
     async 'equipo.solicitar'(x, { plazaId }) {
       const plaza = await uno(x.c, `select p.caso_id, p.profesion_id from juego.plaza p join juego.caso k on k.id=p.caso_id
-        where p.id=$1 and k.estado in ('convocatoria','activo')`, [plazaId]);
+        where p.id=$1 and k.estado in ('convocatoria','activo','frio')`, [plazaId]);
       exigir(plaza, 'NO_DISPONIBLE');
       exigir(plaza.profesion_id === x.actor.profesion, 'NO_PERMITIDO');
       const casoId = plaza.caso_id as Id;
@@ -173,13 +177,13 @@ export function crearBus(pool: Pool, verdad: Verdad, reloj: Reloj) {
       exigir(await uno(x.c, `select 1 from juego.hipotesis where caso_id=$1 and estado='sostenida'
         and enunciado->>'predicado'='es_responsable' and enunciado->>'sujetoId'=$2`, [casoId, acusadoId]), 'NO_PERMITIDO');
       // Personas ajenas al equipo y distintas del acusado. No se excluye a nadie más: hacerlo delataría roles.
-      const { rows: jurado } = await x.c.query(`select id from juego.personaje p where usuario_id is not null and id<>$2
+      const { rows: jurado } = await x.c.query(`select id from juego.personaje p where usuario_id is not null and ficha->>'retirado' is null and id<>$2
         and not exists (select 1 from juego.plaza z where z.caso_id=$1 and z.ocupante_id=p.id) order by random() limit $3`,
         [casoId, acusadoId, TAMANO_JURADO]);
       exigir(jurado.length === TAMANO_JURADO, 'NO_DISPONIBLE');
       const acusacionId = randomUUID();
       await x.c.query('insert into juego.acusacion(id, caso_id, acusado_id, fiscal_id, evidencias) values ($1,$2,$3,$4,$5)', [acusacionId, casoId, acusadoId, x.actor.id, ids]);
-      await x.c.query('insert into juego.voto_jurado(acusacion_id, jurado_id) select $1, unnest($2::uuid[])', [acusacionId, jurado.map((j) => j.id)]);
+      await x.c.query('insert into juego.voto_jurado(acusacion_id, jurado_id, convocado) select $1, unnest($2::uuid[]), $3', [acusacionId, jurado.map((j) => j.id), x.ahora]);
       await x.c.query(`update juego.caso set estado='juicio', proxima_evaluacion=null where id=$1`, [casoId]);
       x.emitir({ tipo: 'justicia.acusado', audiencia: 'publica', casoId, datos: { casoId, acusacionId, acusadoId } },
         { tipo: 'justicia.jurado_convocado', audiencia: 'personajes', casoId, testigos: jurado.map((j) => j.id),
@@ -211,10 +215,11 @@ export function crearBus(pool: Pool, verdad: Verdad, reloj: Reloj) {
       const ahora = reloj.ahora();
       try {
         // Las acciones secretas no dejan ningún registro en el esquema del juego.
-        if (tipo === 'incidente.planear' || tipo === 'justicia.confesar') {
+        if (esSecreto(tipo)) {
           const a = (await pool.query('select id, lugar_id as "lugarId" from juego.personaje where id=$1', [actorId])).rows[0];
           exigir(a, 'NO_PERMITIDO');
-          if (tipo === 'incidente.planear') await verdad.planear(a, comando.comandoId, forma.data as Comandos['incidente.planear']);
+          if (tipo === 'rol.responder') await verdad.responderOferta(a.id, (forma.data as Comandos['rol.responder']).aceptar);
+          else if (tipo === 'incidente.planear') await verdad.planear(a, comando.comandoId, forma.data as Comandos['incidente.planear']);
           else await verdad.confesar(a.id, (forma.data as Comandos['justicia.confesar']).casoId);
           return { ok: true };
         }
@@ -250,14 +255,46 @@ export function crearBus(pool: Pool, verdad: Verdad, reloj: Reloj) {
         order by e.seq limit $3`, [personajeId, desdeSeq, limite]);
       return rows;
     },
-    /** Directorio público. No distingue personas de personajes secundarios. */
-    async directorio(): Promise<{ id: Id; nombre: string; profesion: Profesion; rasgos: Rasgos; lugarId: Id }[]> {
-      return (await pool.query('select id, nombre, profesion_id as profesion, rasgos, lugar_id as "lugarId" from juego.personaje order by id')).rows;
+    /** Directorio público. No distingue personas de secundarios ni dice dónde está nadie: eso hay que averiguarlo. */
+    async directorio(): Promise<{ id: Id; nombre: string; profesion: Profesion; rasgos: Rasgos }[]> {
+      return (await pool.query('select id, nombre, profesion_id as profesion, rasgos from juego.personaje order by id')).rows;
+    },
+    /** Estado actual desde los ojos de este personaje. Lo demás sale de sus eventos. */
+    async vista(personajeId: Id): Promise<Vista | null> {
+      const { rows: [yo] } = await pool.query(`select p.id, p.nombre, p.profesion_id as profesion, f.disciplina, p.rasgos, p.lugar_id as "lugarId", l.nombre as lugar
+        from juego.personaje p join juego.profesion f on f.id=p.profesion_id join juego.lugar l on l.id=p.lugar_id where p.id=$1`, [personajeId]);
+      if (!yo) return null;
+      const [presentes, casos, jurado, primero] = await Promise.all([
+        pool.query(`select id from juego.personaje where lugar_id=$1 and ficha->>'retirado' is null order by id`, [yo.lugarId]),
+        pool.query(`select k.id, k.codigo, k.categoria, k.lugar_id as "lugarId", k.estado, k.dificultad, k.tick_apertura::int as "tickApertura", k.proxima_evaluacion as "proximaEvaluacion",
+          (select json_agg(json_build_object('id', p.id, 'profesion', p.profesion_id, 'obligatoria', p.obligatoria, 'ocupanteId', p.ocupante_id) order by p.obligatoria desc, p.profesion_id, p.id)
+             from juego.plaza p where p.caso_id=k.id) as plazas
+          from juego.caso k order by k.codigo desc limit 20`),
+        pool.query(`select v.acusacion_id as id from juego.voto_jurado v join juego.acusacion a on a.id=v.acusacion_id where v.jurado_id=$1 and v.voto is null and a.resultado is null`, [personajeId]),
+        pool.query('select tick_virtual::int as t from juego.evento where seq=1'),
+      ]);
+      return { yo, tick: tick(reloj.ahora()), tickInicial: primero.rows[0]?.t ?? 0, presentes: presentes.rows.map((r) => r.id), casos: casos.rows, juradoPendiente: jurado.rows.map((r) => r.id) };
     },
     async plazasLibres(casoId: Id): Promise<{ id: Id; profesion: Profesion; obligatoria: boolean }[]> {
       return (await pool.query(`select id, profesion_id as profesion, obligatoria from juego.plaza where caso_id=$1 and ocupante_id is null order by id`, [casoId])).rows;
     },
+    /** Deja libres sus plazas para que el equipo no quede bloqueado. `retirar`: además deja la ciudad para siempre. */
+    async liberar(personajeId: Id, retirar = false): Promise<boolean> {
+      return transaccion(pool, async (c) => {
+        await c.query('select 1 from juego.personaje where id=$1 for no key update', [personajeId]);
+        await c.query(`select k.id from juego.caso k join juego.plaza p on p.caso_id=k.id where p.ocupante_id=$1 and k.estado in ('convocatoria','activo') order by k.id for no key update of k`, [personajeId]);
+        if (retirar) await c.query(`update juego.personaje set ficha=ficha || '{"retirado":"si"}' where id=$1`, [personajeId]);
+        return !!(await c.query(`update juego.plaza p set ocupante_id=null, ocupada=null from juego.caso k
+          where k.id=p.caso_id and p.ocupante_id=$1 and k.estado in ('convocatoria','activo')`, [personajeId])).rowCount;
+      });
+    },
     tickActual: () => tick(reloj.ahora()),
   };
+}
+export interface Vista {
+  yo: { id: Id; nombre: string; profesion: Profesion; disciplina: Disciplina | null; rasgos: Rasgos; lugarId: Id; lugar: string };
+  tick: number; tickInicial: number; presentes: Id[]; juradoPendiente: Id[];
+  casos: { id: Id; codigo: string; categoria: string; lugarId: Id; estado: string; dificultad: number; tickApertura: number; proximaEvaluacion: string | null;
+    plazas: { id: Id; profesion: Profesion; obligatoria: boolean; ocupanteId: Id | null }[] }[];
 }
 export type Bus = ReturnType<typeof crearBus>;
