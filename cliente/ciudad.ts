@@ -192,7 +192,7 @@ export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void, 
 
   const juego = new Phaser.Game({
     type: Phaser.AUTO, parent: raiz, backgroundColor: '#f08a6c', banner: false, disableContextMenu: false, audio: { noAudio: true },
-    scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' }, input: { keyboard: false }, render: { antialias: true },
+    scale: { mode: Phaser.Scale.RESIZE, width: '100%', height: '100%' }, input: { keyboard: false }, fps: { limit: 30 }, render: { antialias: true },
     scene: { create(this: Phaser.Scene) { escena = this; construir(this); this.cameras.main.centerOn(centro('plaza'), medioY()); encuadrar(); this.scale.on('resize', encuadrar); if (pendiente) pintar(pendiente); } },
   });
   return {

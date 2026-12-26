@@ -35,14 +35,15 @@ const visible = (p: Page, sel: string) => p.locator(sel).first().isVisible();
 const pulsar = async (p: Page, sel: string) => { if (!await visible(p, sel)) return false; try { await p.locator(sel).first().click({ timeout: 1500 }); return true; } catch { return false; } };
 async function jugar({ p, oficio, i }: Awaited<ReturnType<typeof persona>>) {
   const lugares = ['Museo', 'Café', 'Laboratorio', 'Plaza Central'];
-  let paseos = 0, miradas = 0, sinNada = false, reconecto = false;
+  let anterior = '', paseos = 0, miradas = 0, sinNada = false, reconecto = false;
   while (!fin) {
     await p.waitForTimeout(150 + Math.random() * 150);
-    if (await visible(p, '.verdad')) return void console.log(`${i} ${oficio}: ${((Date.now() - inicio) / 1000).toFixed(0)} s`);
+    if (await visible(p, '.verdad')) return void console.log(`${i} ${oficio}: ${segundos()} s`);
     // Quien ya leyó el desenlace y pasó a otro caso puede volver a él con el selector.
     const primero = p.locator('#expediente option:has-text("VR-0001, cerrado")');
     if (await primero.count()) { await p.locator('#expediente').selectOption((await primero.getAttribute('value'))!); await p.waitForTimeout(150); if (await visible(p, '.verdad')) continue; }
     const paso = await p.locator('.paso').innerText();
+    if (i < 2 && paso !== anterior) { anterior = paso; console.log(`  ${segundos()} s, ${oficio}: ${paso}`); }
     if (/ciudad está tranquila/.test(paso) || (/algo pendiente/.test(paso) && paseos < 5)) {
       // Al principio todos pasean; así hay testigos y otras personas dejan rastro.
       if (paseos++ < 6) { await pulsar(p, `nav button:text-is("${lugares[(i + paseos) % 4]}")`); continue; }
@@ -75,7 +76,7 @@ async function jugar({ p, oficio, i }: Awaited<ReturnType<typeof persona>>) {
     }
     if (oficio === 'detective' && await visible(p, '.hipotesis.abierta')) {
       const sin = p.locator('.hipotesis.abierta li:not(:has([aria-pressed=true]))').first();
-      if (await sin.count()) await sin.locator('button').first().click().catch(() => {});
+      if (await sin.count()) await sin.locator('button').first().click({ timeout: 3000 }).catch((e: Error) => console.log(`  no se pudo enlazar: ${e.message.split('\n')[0]}`));
       if (capturas && i === 1) await p.screenshot({ path: `${capturas}/mesa.png` });
     }
     if (oficio === 'comandante' && await p.locator('.hipotesis.abierta .apoya[aria-pressed=true]').count() >= 2) await pulsar(p, 'button:text-is("Se sostiene")');
@@ -83,8 +84,8 @@ async function jugar({ p, oficio, i }: Awaited<ReturnType<typeof persona>>) {
   }
 }
 
-const inicio = Date.now();
-const reloj = setTimeout(() => { fin = true; }, 75_000);
+const inicio = Date.now(), segundos = () => ((Date.now() - inicio) / 1000).toFixed(0);
+const reloj = setTimeout(() => { fin = true; }, 180_000);   // en una máquina lenta tarda más de un minuto
 let gente: Awaited<ReturnType<typeof persona>>[] = [];
 try {
   gente = await Promise.all(OFICIOS.map((_, i) => persona(i)));
