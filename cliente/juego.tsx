@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Comandos, Id, Resultado } from '../spec/contratos.ts';
 import type { Ciudad } from './ciudad.ts';
+import { grabar, sePuedeGrabar, type Grabacion } from './grabacion.ts';
 import { crearHabla, hayVoces, type Frase, type Habla } from './voz.ts';
 import { leerTienda, pedir, usarTienda } from './conexion.ts';
 import { Caso } from './caso.tsx';
@@ -45,6 +46,19 @@ export function Juego({ mundo: m, practica, alSalir }: { mundo: Mundo; practica:
   const [sonido, setSonido] = useState(() => localStorage.getItem('voces') !== 'no'), [cine, setCine] = useState(false), [subtitulo, setSubtitulo] = useState<Frase | null>(null);
   useEffect(() => { try { localStorage.setItem('voces', sonido ? 'si' : 'no'); } catch { /* sin almacenamiento */ } }, [sonido]);
   useEffect(() => { if (!cine) return; const f = (e: KeyboardEvent) => { if (e.key === 'Escape') setCine(false); }; addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, [cine]);
+  const [graba, setGraba] = useState(false), toma = useRef<Grabacion | null>(null);
+  useEffect(() => { toma.current?.subtitulo(subtitulo ? nombre(subtitulo.id) : '', subtitulo?.texto ?? ''); }, [subtitulo, graba]);
+  useEffect(() => { if (!cine) toma.current?.parar(); }, [cine]);
+  useEffect(() => () => toma.current?.parar(), []);
+  const alternarGrabacion = () => {
+    if (toma.current) { toma.current.parar(); return; }
+    toma.current = grabar((video, extension) => {
+      toma.current = null; setGraba(false);
+      const u = URL.createObjectURL(video), a = document.createElement('a'); a.href = u; a.download = `viralreality.${extension}`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60_000);
+      avisar('Vídeo guardado en tus descargas. Lleva subtítulos, pero no las voces.');
+    });
+    setGraba(true);
+  };
   const alternarSonido = () => { if (!sonido && !hayVoces()) avisar('Este equipo no tiene voces en español instaladas. Verás los diálogos escritos.'); setSonido(!sonido); };
 
   const lugares = useRef<HTMLElement>(null);
@@ -73,8 +87,8 @@ export function Juego({ mundo: m, practica, alSalir }: { mundo: Mundo; practica:
         <Cara p={m.personas.get(v.yo.id)} /><span className="quien">{v.yo.nombre}, {profesion(v.yo.profesion).toLowerCase()}</span><button className="liso" onClick={() => { if (confirm('Si sales, tu personaje deja la ciudad y no podrás volver con él. Si solo quieres parar un rato, cierra la ventana. ¿Salir?')) alSalir(); }}>Salir</button>
       </header>
       <section className="escena" aria-label="Ciudad">
-        <Lienzo m={m} tick={tick} elegida={presente} alTocar={(id) => { setElegida(id); setZona('aqui'); }} sonido={sonido} cine={cine} alHablar={setSubtitulo} />
-        <div className="mandos"><button aria-pressed={sonido} onClick={alternarSonido}>{sonido ? 'Voces activadas' : 'Voces apagadas'}</button><button aria-pressed={cine} onClick={() => setCine(!cine)}>{cine ? 'Salir del cine' : 'Modo cine'}</button></div>
+        <Lienzo m={m} tick={tick} elegida={presente} alTocar={(id) => { setElegida(id); setZona('aqui'); }} sonido={sonido} cine={cine} alHablar={setSubtitulo} toma={graba ? toma.current : null} />
+        <div className="mandos">{cine && sePuedeGrabar() && <button className={graba ? 'grabando' : ''} aria-pressed={graba} onClick={alternarGrabacion}>{graba ? 'Parar y guardar' : 'Grabar'}</button>}<button aria-pressed={sonido} onClick={alternarSonido}>{sonido ? 'Voces activadas' : 'Voces apagadas'}</button><button aria-pressed={cine} onClick={() => setCine(!cine)}>{cine ? 'Salir del cine' : 'Modo cine'}</button></div>
         {cine && <p className="subtitulo">{subtitulo && <><b>{nombre(subtitulo.id)}</b>{subtitulo.texto}</>}</p>}
         <nav ref={lugares} aria-label="Lugares">{['comisaria', 'juzgado', 'plaza', 'museo', 'cafe', 'laboratorio'].map((l) => (
           <button key={l} aria-current={l === v.yo.lugarId ? 'location' : undefined} className={v.casos.some((k) => k.lugarId === l && !k.estado.startsWith('cerrado')) ? 'conCaso' : ''}
@@ -97,17 +111,18 @@ export function Juego({ mundo: m, practica, alSalir }: { mundo: Mundo; practica:
   );
 }
 
-function Lienzo({ m, tick, elegida, alTocar, sonido, cine, alHablar }: { m: Mundo; tick: number; elegida: Id | null; alTocar(id: Id): void; sonido: boolean; cine: boolean; alHablar(f: Frase | null): void }) {
+function Lienzo({ m, tick, elegida, alTocar, sonido, cine, alHablar, toma }: { m: Mundo; tick: number; elegida: Id | null; alTocar(id: Id): void; sonido: boolean; cine: boolean; alHablar(f: Frase | null): void; toma: Grabacion | null }) {
   const caja = useRef<HTMLDivElement>(null), ciudad = useRef<Ciudad | null>(null), [lista, setLista] = useState(false), [fallo, setFallo] = useState(false);
   const toque = useRef(alTocar); toque.current = alTocar;
   const presentes = useRef(m.vista.presentes); presentes.current = m.vista.presentes;
   const dicho = useRef(-1), habla = useRef<Habla | null>(null);
   useEffect(() => {
-    habla.current = crearHabla({ vigente: (id) => presentes.current.includes(id), empieza: (f) => { ciudad.current?.empezar(f.id, f.texto); alHablar(f); }, termina: (f) => { ciudad.current?.terminar(f.id); alHablar(null); } });
+    habla.current = crearHabla({ vigente: (id) => presentes.current.includes(id), empieza: (f) => { ciudad.current?.empezar(f.id, f.texto); alHablar(f); }, avanza: (f, letra) => ciudad.current?.avanzar(f.id, letra), termina: (f) => { ciudad.current?.terminar(f.id); alHablar(null); } });
     return () => habla.current?.callar();
   }, []);
   useEffect(() => { habla.current?.sonido(sonido); }, [sonido]);
   useEffect(() => { ciudad.current?.cine(cine); }, [cine, lista]);
+  useEffect(() => { ciudad.current?.alDibujar(toma ? (l) => toma.copiar(l) : null); }, [toma, lista]);
   const lugar = m.vista.yo.lugarId;
   useEffect(() => { habla.current?.callar(); }, [lugar]);
   useEffect(() => {

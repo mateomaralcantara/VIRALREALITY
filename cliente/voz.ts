@@ -2,7 +2,7 @@
 import type { Id } from '../spec/contratos.ts';
 
 export interface Frase { id: Id; retrato: string; edad: number; texto: string }
-interface Avisos { vigente(id: Id): boolean; empieza(f: Frase, ms: number): void; termina(f: Frase): void }
+interface Avisos { vigente(id: Id): boolean; empieza(f: Frase, ms: number): void; termina(f: Frase): void; avanza(f: Frase, letra: number): void }
 export interface Habla { decir(f: Frase): void; sonido(si: boolean): void; callar(): void }
 const motor = typeof speechSynthesis === 'undefined' ? null : speechSynthesis;
 const locales = () => motor?.getVoices().filter((v) => v.localService && v.lang.toLowerCase().startsWith('es')) ?? [];
@@ -27,7 +27,7 @@ export function crearHabla(avisos: Avisos): Habla {
     const voces = activo ? locales() : [];
     if (!motor || !voces.length) { reloj = window.setTimeout(fin, ms); return; }
     const afines = voces.filter((v) => AGUDAS.test(v.name) === t.aguda), u = new SpeechSynthesisUtterance(f.texto), de = afines.length ? afines : voces;
-    u.voice = de[t.n % de.length]!; u.lang = u.voice.lang; u.pitch = t.tono; u.rate = t.ritmo; u.onend = fin; u.onerror = () => { if (mio === turno) reloj = window.setTimeout(fin, ms); };
+    u.voice = de[t.n % de.length]!; u.lang = u.voice.lang; u.pitch = t.tono; u.rate = t.ritmo; u.onend = fin; u.onstart = () => avisos.avanza(f, 0); u.onboundary = (e) => { if (mio === turno) avisos.avanza(f, e.charIndex); }; u.onerror = () => { if (mio === turno) reloj = window.setTimeout(fin, ms); };
     reloj = window.setTimeout(fin, ms * 2 + 3000);            // si el navegador no avisa del final, se sigue igual
     motor.speak(u);
   };

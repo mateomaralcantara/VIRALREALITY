@@ -2,7 +2,8 @@
 import * as Phaser from 'phaser';
 import type { Id } from '../spec/contratos.ts';
 import type { Persona } from '../servidor/red.ts';
-import { animar, GESTOS, PASOS } from './movimiento.ts';
+import { animar, apertura, gesticular, GESTOS, PASOS, type Gestos } from './movimiento.ts';
+import { ROSTROS } from './rostros.ts';
 import { cuerpo, escenario, LUGARES } from './textos.ts';
 
 const FUENTE = '"Archivo Variable", Arial, sans-serif', ROJO = 0xe23d28;
@@ -21,11 +22,12 @@ const mezclar = (a: number, b: number, t: number) => {
 };
 
 export interface EstadoCiudad { lugarId: Id; presentes: Id[]; personas: ReadonlyMap<Id, Persona>; yo: Id; elegida: Id | null; tick: number }
-export interface Ciudad { actualizar(e: EstadoCiudad): void; empezar(id: Id, texto: string): void; terminar(id: Id): void; cine(si: boolean): void; destruir(): void }
+export interface Ciudad { actualizar(e: EstadoCiudad): void; empezar(id: Id, texto: string): void; terminar(id: Id): void; /** La voz va por esta letra del texto. */ avanzar(id: Id, letra: number): void;
+  /** Avisa después de dibujar cada fotograma, cuando el lienzo se puede copiar. */ alDibujar(f: ((lienzo: HTMLCanvasElement) => void) | null): void; cine(si: boolean): void; destruir(): void }
 interface Actor {
   id: Id; caja: Phaser.GameObjects.Container; suelo: Phaser.GameObjects.Graphics; nombre: Phaser.GameObjects.Text;
   foto: Phaser.GameObjects.Image | null; reflejo: Phaser.GameObjects.Image | null; orden: number; alto: number; globo: Phaser.GameObjects.Container | null;
-  cabe: boolean; habla: boolean; anda: boolean; desde: number; d: number;
+  cara: Phaser.GameObjects.Image | null; gestos: Gestos | null; texto: string; letra: number; marca: number; parpadeo: number; cabe: boolean; habla: boolean; anda: boolean; desde: number; d: number;
 }
 
 export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void): Promise<Ciudad> {
@@ -35,7 +37,8 @@ export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void):
   const nitidez = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
   let escena: Phaser.Scene | null = null, estado: EstadoCiudad | null = null, donde = '', oscuridad = 0, cine = false, plano = 0;
   let fondo: { dia: Phaser.GameObjects.Image; noche: Phaser.GameObjects.Image } | null = null;
-  const actores = new Map<Id, Actor>();
+  const actores = new Map<Id, Actor>(), rostros = new Map<string, Gestos>();
+  let copiar: ((lienzo: HTMLCanvasElement) => void) | null = null, anterior: Id | null = null, tomas = 0;
 
   /** Descarga una imagen una sola vez y avisa cuando está lista. */
   function traer(s: Phaser.Scene, clave: string, url: string, lista: () => void) {
@@ -74,13 +77,22 @@ export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void):
       if (!s.textures.exists(clave)) {
         const h = animar(s.textures.get(p.retrato).getSourceImage() as HTMLImageElement), t = s.textures.addCanvas(clave, h.lienzo)!;
         for (let i = 0; i < h.total; i++) t.add(String(i), 0, i * h.ancho, 0, h.ancho, h.alto);
+        const r = ROSTROS[p.retrato];
+        if (r) {
+          const g = gesticular(s.textures.get(p.retrato).getSourceImage() as HTMLImageElement, r, h), n = g.lienzo.height, tc = s.textures.addCanvas(`${p.retrato}-gestos`, g.lienzo)!;
+          for (let i = 0; i < 6; i++) tc.add(String(i), 0, i * n, 0, n, n);
+          rostros.set(p.retrato, g);
+        }
       }
       a.reflejo = s.add.image(0, 0, clave, '0').setOrigin(0.5, 1).setFlipY(true).setAlpha(LUZ[donde]![2]);
       a.foto = s.add.image(0, 0, clave, '0').setOrigin(0.5, 1);
-      a.caja.addAt(a.reflejo, 1); a.caja.addAt(a.foto, 2); medir(a); iluminar(a);
+      a.caja.addAt(a.reflejo, 1); a.caja.addAt(a.foto, 2);
+      a.gestos = rostros.get(p.retrato) ?? null;
+      if (a.gestos) { a.cara = s.add.image(0, 0, `${p.retrato}-gestos`, '0').setVisible(false); a.caja.addAt(a.cara, 3); }
+      medir(a); iluminar(a);
     });
   }
-  const iluminar = (a: Actor) => { const [dia, noche] = LUZ[donde]!, t = mezclar(dia, noche, oscuridad); a.foto?.setTint(t); a.reflejo?.setTint(t); };
+  const iluminar = (a: Actor) => { const [dia, noche] = LUZ[donde]!, t = mezclar(dia, noche, oscuridad); a.foto?.setTint(t); a.reflejo?.setTint(t); a.cara?.setTint(t); };
 
   /** Tamaño según la distancia, y movimiento leve de respiración. */
   function medir(a: Actor) {
@@ -140,7 +152,7 @@ export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void):
       const caja = s.add.container(0, 0, [suelo, nombre]).setSize(10, 10);
       caja.setInteractive({ hitArea: new Phaser.Geom.Rectangle(0, 0, 10, 10), hitAreaCallback: Phaser.Geom.Rectangle.Contains, useHandCursor: id !== e.yo });
       if (id !== e.yo) caja.on('pointerup', () => alTocar(id));
-      const a: Actor = { id, caja, suelo, nombre, foto: null, reflejo: null, orden: 0, alto: 0, globo: null, cabe: true, habla: false, anda: false, desde: 0, d: LEJOS };
+      const a: Actor = { id, caja, suelo, nombre, foto: null, reflejo: null, orden: 0, alto: 0, globo: null, cara: null, gestos: null, texto: '', letra: 0, marca: 0, parpadeo: 0, cabe: true, habla: false, anda: false, desde: 0, d: LEJOS };
       actores.set(id, a); vestir(s, a, p); mueve = true;
     }
     if (mueve) { let i = 0; for (const a of actores.values()) a.orden = i++; colocar(cambia); }
@@ -154,15 +166,33 @@ export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void):
       if (!a.foto || !a.reflejo) continue;
       const f = quieto ? 0 : a.anda ? 1 + (Math.floor((t - a.desde) / 85) % PASOS) : a.habla ? 1 + PASOS + (Math.floor((t - a.desde) / 130) % GESTOS) : 0;
       if (a.foto.frame.name !== String(f)) { a.foto.setFrame(String(f), false, false); a.reflejo.setFrame(String(f), false, false); }
+      // La cara va encima del cuerpo: boca según la letra que toca y un parpadeo cada pocos segundos.
+      if (a.cara && a.gestos) {
+        if (t > a.parpadeo + 130) a.parpadeo = t + 1800 + Math.random() * 4200;
+        const cierra = !quieto && t >= a.parpadeo, boca = a.habla && !quieto ? apertura(a.texto[Math.floor(a.letra + ((t - a.marca) / 1000) * 15)]) : 0;
+        a.cara.setVisible(cierra || boca > 0);
+        if (a.cara.visible) {
+          const g = a.gestos, k = a.foto.scaleX, [mx, my] = g.mover(f);
+          a.cara.setFrame(String(boca + (cierra ? 3 : 0))).setScale((k * g.lado) / a.cara.width, (a.foto.scaleY * g.lado) / a.cara.height).setPosition((g.x + mx - a.foto.width / 2) * k, a.foto.y + (g.y + my - a.foto.height) * a.foto.scaleY);
+        }
+      }
       a.foto.y = a.alto * (0.008 - (a.anda ? Math.abs(Math.sin(((t - a.desde) / (85 * PASOS)) * 2 * Math.PI)) * 0.009 : 0));
     }
   }
-  /** Primer plano de alguien o, sin nadie, plano general. */
-  function enfocar(a: Actor | null, ms = 1100) {
-    const s = escena!, w = s.scale.width, h = s.scale.height, z = a ? (w < h ? 1.7 : 1.9) : 1, cam = s.cameras.main;
-    const x = Phaser.Math.Clamp(a?.caja.x ?? w / 2, w / 2 / z, w - w / 2 / z), y = Phaser.Math.Clamp(a ? a.caja.y - a.alto * 0.74 : h / 2, h / 2 / z, h - h / 2 / z);
-    if (quieto) { cam.setZoom(z).centerOn(x, y); return; }
+  /** Encuadra a alguien o, sin nadie, el plano general. `z` es lo cerca que está la cámara y `con`, quien comparte el plano. */
+  function enfocar(a: Actor | null, ms = 1100, z = a ? 1.9 : 1, con: Actor | null = null) {
+    const s = escena!, w = s.scale.width, h = s.scale.height, cam = s.cameras.main;
+    const x = Phaser.Math.Clamp(a ? (con ? (a.caja.x + con.caja.x) / 2 : a.caja.x) : w / 2, w / 2 / z, w - w / 2 / z), y = Phaser.Math.Clamp(a ? a.caja.y - a.alto * (z > 3 ? 0.88 : z > 2.1 ? 0.8 : 0.74) : h / 2, h / 2 / z, h - h / 2 / z);
+    if (quieto || ms < 2) { cam.panEffect.reset(); cam.zoomEffect.reset(); cam.setZoom(z).centerOn(x, y); return; }
     cam.pan(x, y, ms, 'Sine.easeInOut', true); cam.zoomTo(z, ms, 'Sine.easeInOut', true);
+  }
+  /** Como en una película: corte seco a quien habla y acercamiento lento mientras dura la frase. Alterna tres tamaños de plano. */
+  function rodar(a: Actor, texto: string) {
+    const otro = anterior && anterior !== a.id ? actores.get(anterior) ?? null : null, junto = otro && Math.abs(otro.caja.x - a.caja.x) < escena!.scale.width * 0.42 ? otro : null;
+    const tipo = tomas++ % 3, z = tipo === 1 && junto ? 1.55 : tipo === 2 ? 2.5 : 4.2;
+    enfocar(a, 1, z, z === 1.55 ? junto : null);
+    if (!quieto) enfocar(a, 2000 + texto.length * 60, z * 1.07, z === 1.55 ? junto : null);
+    anterior = a.id;
   }
   const marcada = new WeakMap<Actor, boolean>();
   const medirMarca = (a: Actor, si: boolean) => { if (marcada.get(a) !== si) { marcada.set(a, si); medir(a); } };
@@ -191,6 +221,7 @@ export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void):
       },
     },
   });
+  juego.events.on('postrender', () => copiar?.(juego.canvas));
   const mide = new ResizeObserver(() => { if (raiz.clientWidth && raiz.clientHeight) juego.scale.resize(raiz.clientWidth * nitidez, raiz.clientHeight * nitidez); });
   mide.observe(raiz);
   return {
@@ -199,7 +230,8 @@ export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void):
       const a = actores.get(id), s = escena;
       if (!a || !s) return;
       a.globo?.destroy(); a.globo = null; a.habla = true; if (!a.anda) a.desde = s.time.now;
-      if (cine) { enfocar(a); return; }
+      a.texto = texto; a.letra = 0; a.marca = s.time.now;
+      if (cine) { rodar(a, texto); return; }
       const z = nitidez, t = s.add.text(0, 0, texto.length > 90 ? `${texto.slice(0, 88)}…` : texto, { fontFamily: FUENTE, fontSize: `${14 * z}px`, color: '#0c2228', wordWrap: { width: 180 * z }, align: 'center' }).setOrigin(0.5, 1);
       const f = s.add.graphics(); f.fillStyle(0xffffff).fillRoundedRect(-t.width / 2 - 11 * z, -t.height - 9 * z, t.width + 22 * z, t.height + 18 * z, 10 * z).fillTriangle(-8 * z, 8 * z, 8 * z, 8 * z, 0, 19 * z);
       const globo = s.add.container(0, -a.alto - 20 * z, [f, t]);
@@ -209,6 +241,8 @@ export async function crearCiudad(raiz: HTMLElement, alTocar: (id: Id) => void):
       const a = actores.get(id); if (!a) return;
       a.habla = false; a.globo?.destroy(); a.globo = null; a.caja.setDepth(a.d === CERCA ? 12 : 10);
     },
+    avanzar(id, letra) { const a = actores.get(id); if (a && escena) { a.letra = letra; a.marca = escena.time.now; } },
+    alDibujar(f) { copiar = f; },
     cine(si) {
       cine = si; if (!escena) return;
       for (const a of actores.values()) { a.nombre.setVisible(a.cabe && !si); if (si) { a.globo?.destroy(); a.globo = null; } }

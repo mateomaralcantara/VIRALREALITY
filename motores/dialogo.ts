@@ -11,6 +11,9 @@ export interface Memoria {
   charlas: number;
   casos: { codigo: string; lugarId: Id; abierto: boolean; acusado: string | null }[];
   tick: number;
+  oficio: string;
+  /** Quién está delante y quién más existe en la ciudad. */
+  presentes: string[]; ausentes: string[];
 }
 export interface Oido { de: string; texto: string }
 const EN: Record<Id, string> = { plaza: 'la plaza', museo: 'el museo', cafe: 'el café', comisaria: 'la comisaría', laboratorio: 'el laboratorio', juzgado: 'el juzgado' };
@@ -23,6 +26,14 @@ const AMBIENTE: Record<Id, string[]> = {
   juzgado: ['En esta sala se pesa cada palabra.', 'Un jurado también puede equivocarse.', 'Aquí el silencio impone.'],
 };
 const contraer = (t: string) => t.replace(/ a el /g, ' al ').replace(/ de el /g, ' del ');
+const OFICIO: Record<string, string[]> = {
+  comandante: ['Quiero hechos, no corazonadas.', 'Un buen equipo escucha antes de señalar.', 'Si alguien vio algo, que lo diga ya.'],
+  detective: ['Todo el mundo deja huella. Hasta tú.', 'La mitad de mi trabajo es escuchar silencios.', 'Fíjate en los zapatos: cuentan por dónde ha pasado cada cual.'],
+  criminalista: ['Una fibra no miente; quien la pierde, a veces.', 'Dame una muestra y te doy una respuesta.', 'La prisa contamina las pruebas.'],
+  fiscal: ['Sin pruebas no hay acusación que aguante.', 'No acuso a nadie por parecer culpable.', 'El jurado querrá algo más que sospechas.'],
+  periodista: ['Aquí hay una historia, lo noto.', 'Mi libreta está llena de preguntas.', 'Todo el mundo habla si le das tiempo.'],
+  ciudadano: ['Yo solo pasaba por aquí. Como todos, supongo.', 'Esta ciudad cambia cuando se hace de noche.', 'Uno acaba conociendo a la gente por sus rutinas.'],
+};
 const llano = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 export const nombrado = (texto: string, nombre: string) => llano(texto).split(/[^a-z]+/).includes(llano(nombre.split(' ')[0]!));
 const saludo = (tick: number) => { const h = (((tick % 1440) + 1440) % 1440) / 60; return h < 6 || h >= 20 ? 'Buenas noches' : h < 13 ? 'Buenos días' : 'Buenas tardes'; };
@@ -42,6 +53,8 @@ function componer(m: Memoria, oido: Oido | null, azar: () => number): string {
   if (oido) {
     const persona = otros.filter((v) => nombrado(oido.texto, v.nombre));
     if (persona.length) return visto(persona)!;
+    const fuera = m.ausentes.find((n) => nombrado(oido.texto, n));
+    if (fuera) return uno([`A ${pila(fuera)} no le he visto llegar a ningún sitio.`, `¿${pila(fuera)}? Hoy no nos hemos cruzado.`]);
     if (/quien eres|como te llamas|tu nombre|a que te dedicas/.test(t)) return `Soy ${m.yo.nombre}. ${m.yo.papel}.`;
     if (/donde estabas|de donde vienes|donde has estado/.test(t))
       return abierto ? 'Con un caso abierto, eso lo declaro en el expediente.' : m.vengoDe ? `Vengo de ${EN[m.vengoDe]}.` : 'No me he movido de aquí.';
@@ -57,6 +70,10 @@ function componer(m: Memoria, oido: Oido | null, azar: () => number): string {
     const v = visto(otros), tema = [v && `Puede ser. Yo solo sé lo que veo. ${v}`, 'Te escucho.', `Quizá tengas razón, ${a}.`, uno(AMBIENTE[m.yo.lugarId] ?? ['Curioso sitio.'])];
     return uno(tema.filter((x): x is string => !!x));
   }
-  return uno([uno(AMBIENTE[m.yo.lugarId] ?? ['Curioso sitio.']), m.vengoDe ? `Vengo de ${EN[m.vengoDe]}. ¿Alguna novedad por aquí?` : `${saludo(m.tick)} a todos.`,
-    visto(otros) ?? '¿Habéis visto llegar a alguien?', abierto ? `¿Sabéis algo de lo de ${EN[abierto.lugarId]}?` : 'Demasiada calma. No me fío.']);
+  // Preguntar a alguien por otra persona: quien contesta lo hace con su propia memoria.
+  if (m.presentes.length && m.ausentes.length && azar() < 0.4) return `${pila(uno(m.presentes))}, ¿has visto a ${pila(uno(m.ausentes))}?`;
+  const juicio = m.casos.findLast((k) => k.abierto && k.acusado);
+  if (juicio && azar() < 0.4) return uno([`Así que acusan a ${juicio.acusado}. No sé qué pensar.`, `¿De verdad creen que fue ${pila(juicio.acusado!)}?`, 'Ojalá el jurado mire bien las pruebas.']);
+  return uno([uno(OFICIO[m.oficio] ?? OFICIO.ciudadano!), uno(AMBIENTE[m.yo.lugarId] ?? ['Curioso sitio.']), m.vengoDe ? `Vengo de ${EN[m.vengoDe]}. ¿Alguna novedad por aquí?` : `${saludo(m.tick)} a todos.`,
+    visto(otros) ?? '¿Han visto llegar a alguien?', abierto ? `¿Saben algo de lo de ${EN[abierto.lugarId]}?` : 'Demasiada calma. No me fío.']);
 }

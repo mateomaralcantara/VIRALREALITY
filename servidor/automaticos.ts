@@ -66,6 +66,7 @@ export async function crearAutomaticos(o: { juego: Pool; bus: Bus; verdad: Verda
       vengoDe: pasos.findLast((e) => e.actorId === yo)?.datos.desde ?? null,
       vistos: pasos.filter((e) => e.actorId && e.actorId !== yo && e.datos.hacia !== e.datos.desde).slice(-60).map((e) => ({ nombre: nombre(e.actorId), lugarId: e.datos.hacia, tick: e.tickVirtual })),
       charlas: pendiente ? dichos.filter((e) => e.actorId === pendiente.actorId).length : 0, tick: tick(reloj.ahora()),
+      oficio: v.yo.profesion, presentes: v.presentes.filter((p) => p !== yo && ids.includes(p)).map(nombre), ausentes: [...fichas.keys()].filter((p) => p !== yo && !v.presentes.includes(p)).map(nombre),
       casos: v.casos.map((k) => ({ codigo: k.codigo, lugarId: k.lugarId, abierto: !k.estado.startsWith('cerrado'),
         acusado: nombreSi(eventos.findLast((e) => e.tipo === 'justicia.acusado' && e.casoId === k.id)?.datos, nombre) })),
     }, oido, Math.random);
