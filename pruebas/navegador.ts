@@ -47,6 +47,7 @@ async function jugar({ p, oficio, i }: Awaited<ReturnType<typeof persona>>) {
     if (/ciudad está tranquila/.test(paso) || (/algo pendiente/.test(paso) && paseos < 5)) {
       // Al principio todos pasean; así hay testigos y otras personas dejan rastro.
       if (paseos++ < 6) { await pulsar(p, `nav button:text-is("${lugares[(i + paseos) % 4]}")`); continue; }
+      await p.click('[role=tab]:has-text("Expediente")');   // por si el desenlace ya se marcó como leído
       continue;
     }
     if (/algo pendiente/.test(paso) && paseos >= 5) {
