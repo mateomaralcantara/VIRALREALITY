@@ -9,6 +9,9 @@ export type Profesion =
 /** Categorías abstractas: describen el efecto en la ficción, nunca un método. */
 export type CategoriaIncidente = 'sustraccion' | 'sabotaje' | 'fraude' | 'desaparicion' | 'chantaje';
 export type Audiencia = 'publica' | 'lugar' | 'equipo' | 'personajes' | 'sistema';
+/** Lo que cualquiera puede observar en un personaje. El servidor lo asigna al crearlo. */
+export type Rasgo = 'calzado' | 'fibra' | 'gremio';
+export type Rasgos = Record<Rasgo, string>;
 export type Veredicto = 'condena' | 'absolucion';
 
 // ── Comandos: lo que un cliente pide. El servidor deduce el actor de la sesión.
@@ -25,8 +28,10 @@ export interface Comandos {
   'investigacion.declarar': { casoId: Id; afirmacion: Afirmacion };
   'hipotesis.formular': { casoId: Id; enunciado: Afirmacion };
   'hipotesis.vincular': { hipotesisId: Id; evidenciaId: Id; relacion: 'apoya' | 'contradice' };
+  'hipotesis.cerrar': { hipotesisId: Id; estado: 'sostenida' | 'descartada' };   // comandante
   'justicia.acusar': { casoId: Id; acusadoId: Id; evidenciaIds: Id[] };
   'justicia.votar': { acusacionId: Id; voto: Veredicto };
+  'justicia.confesar': { casoId: Id };                                           // autor, con el caso cerrado
   'cine.autorizar': { casoId: Id; permitir: boolean };
 }
 /** Cartas de decisión, no instrucciones: cada una cambia qué rastros quedan. */
@@ -36,6 +41,8 @@ export type Pregunta = 'donde_estabas' | 'a_quien_viste' | 'relacion_con' ;
 export interface Afirmacion {
   sujetoId?: Id; predicado: 'estuvo_en' | 'vio_a' | 'poseyo' | 'se_relaciona_con' | 'es_responsable';
   objetoId?: Id; desdeTick?: number; hastaTick?: number;
+  /** Lectura parcial: «alguien con este rasgo». Varios valores = lectura imprecisa, nunca falsa. */
+  rasgo?: { cual: Rasgo; valores: string[] };
 }
 
 export interface Comando<K extends keyof Comandos = keyof Comandos> {
@@ -44,7 +51,8 @@ export interface Comando<K extends keyof Comandos = keyof Comandos> {
 }
 /** Los rechazos son genéricos a propósito: un motivo detallado puede revelar un rol secreto. */
 export type Rechazo = 'NO_PERMITIDO' | 'NO_DISPONIBLE' | 'DATOS_INVALIDOS' | 'LIMITE' | 'CONFLICTO';
-export type Resultado = { ok: true; seq: number } | { ok: false; codigo: Rechazo };
+/** El resultado no lleva seq: lo ocurrido se lee siempre por el canal de eventos. */
+export type Resultado = { ok: true; id?: Id } | { ok: false; codigo: Rechazo };
 
 // ── Eventos: lo que ocurrió. Los únicos datos que cruzan entre motores.
 export interface Eventos {
@@ -57,12 +65,18 @@ export interface Eventos {
   'caso.activado': { casoId: Id; proximaEvaluacion: string };
   'evidencia.descubierta': { casoId: Id; evidenciaId: Id; disciplina: Disciplina };
   'evidencia.analizada': { casoId: Id; evidenciaId: Id; lectura: Afirmacion; confianza: number };
-  'evidencia.compartida': { casoId: Id; evidenciaId: Id };
-  'testimonio.registrado': { casoId: Id; testimonioId: Id };
+  'evidencia.compartida': { casoId: Id; evidenciaId: Id; disciplina: Disciplina; lectura: Afirmacion; confianza: number };
+  'investigacion.preguntado': { casoId: Id; personajeId: Id; pregunta: Pregunta };
+  'testimonio.registrado': { casoId: Id; testimonioId: Id; declaranteId: Id; afirmacion: Afirmacion };
   'contradiccion.detectada': { casoId: Id; entre: [Id, Id] };
   'investigacion.evaluada': { casoId: Id; periodo: number; medidas: Medida[] };
+  'hipotesis.formulada': { casoId: Id; hipotesisId: Id; enunciado: Afirmacion };
+  'hipotesis.vinculada': { casoId: Id; hipotesisId: Id; evidenciaId: Id; relacion: 'apoya' | 'contradice' };
+  'hipotesis.cerrada': { casoId: Id; hipotesisId: Id; estado: 'sostenida' | 'descartada' };
+  'justicia.jurado_convocado': { casoId: Id; acusacionId: Id; acusadoId: Id; evidencias: { lectura: Afirmacion; confianza: number }[] };
   'justicia.acusado': { casoId: Id; acusacionId: Id; acusadoId: Id };
   'justicia.resuelto': { casoId: Id; acusacionId: Id; resultado: Veredicto };
+  'verdad.desclasificada': { casoId: Id; autorId: Id; semilla: string; entrada: unknown; reglas: string };
   'noticia.publicada': { noticiaId: Id; eventosFuente: Id[]; ficcion: true };
 }
 export type Medida = 'abrir_plaza' | 'invitar_especialista' | 'sustituir_inactivo' | 'revisar_evidencia' | 'pasar_a_frio';
@@ -78,10 +92,15 @@ export interface Motor {
   maneja: (keyof Comandos)[]; emite: (keyof Eventos)[]; escucha: (keyof Eventos)[];
 }
 export interface MotorVerdad {
-  /** Único punto que convierte decisiones en rastros. Función pura de (decisiones, semilla, reglas). */
-  generarRastros(decisiones: Comandos['incidente.planear'], semilla: string, reglas: string): Rastro[];
+  /** Único punto que convierte decisiones en rastros. Función pura: misma entrada y semilla, mismos rastros. */
+  generarRastros(entrada: EntradaRastros, semilla: string): Omit<Rastro, 'id'>[];
   /** Devuelve lo que ESTE especialista puede leer en ESTE lugar, sin indicar qué queda por hallar. */
   examinar(casoId: Id, lugarId: Id, disciplina: Disciplina): Promise<Pick<Rastro, 'id' | 'disciplina'>[]>;
+}
+export interface EntradaRastros {
+  decisiones: Omit<Comandos['incidente.planear'], 'lugarId'>; lugarId: Id; tick: number;
+  autor: { id: Id; rasgos: Rasgos };
+  otros: { id: Id; rasgos: Rasgos; tick: number }[];     // quienes de verdad pasaron por el lugar
 }
 export interface Rastro { id: Id; disciplina: Disciplina; lugarId: Id; hecho: Afirmacion; calidad: number }
 

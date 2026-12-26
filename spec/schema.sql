@@ -45,6 +45,7 @@ create table juego.personaje (
   edad_ficticia int not null check (edad_ficticia between 18 and 99),
   profesion_id text not null references juego.profesion,
   ficha jsonb not null default '{}',
+  rasgos jsonb not null default '{}',                          -- lo observable: calzado, fibra, gremio
   lugar_id text not null references juego.lugar,
   reputacion int not null default 0,
   creado timestamptz not null default now()
@@ -64,10 +65,14 @@ create table juego.evento (
   lugar_id text references juego.lugar,
   caso_id uuid,
   causa_id uuid references juego.evento(id),
-  comando_id uuid unique,                                      -- idempotencia
   audiencia text not null check (audiencia in ('publica','lugar','equipo','personajes','sistema')),
   datos jsonb not null default '{}',
   hash_previo text not null, hash text not null
+);
+create table juego.comando (                                   -- respuesta guardada: repetir no duplica
+  id uuid not null, personaje_id uuid not null references juego.personaje,
+  resultado jsonb, recibido timestamptz not null default now(),
+  primary key (personaje_id, id)
 );
 create table juego.evento_testigo (                            -- quién lo percibió de verdad
   evento_id uuid not null references juego.evento(id),
@@ -105,12 +110,14 @@ create table juego.caso (
   id uuid primary key default gen_random_uuid(),
   codigo text not null unique, categoria text not null,
   lugar_id text not null references juego.lugar,
-  tick_apertura bigint not null, dificultad int not null check (dificultad between 1 and 5),
+  tick_apertura bigint not null,
+  dificultad int not null check (dificultad between 1 and 5),  -- depende solo de la categoría: no delata encubrimientos
   estado text not null default 'convocatoria' check (estado in
     ('convocatoria','activo','acusacion','juicio','cerrado_condena','cerrado_absolucion','frio')),
   activado timestamptz, proxima_evaluacion timestamptz
 );
 alter table juego.evento add foreign key (caso_id) references juego.caso;
+create index evento_por_caso on juego.evento(caso_id, seq);
 create table juego.plaza (
   id uuid primary key default gen_random_uuid(),
   caso_id uuid not null references juego.caso,
@@ -159,7 +166,8 @@ create table juego.acusacion (
 create unique index una_acusacion_viva on juego.acusacion(caso_id) where resultado is null;
 create table juego.voto_jurado (
   acusacion_id uuid references juego.acusacion, jurado_id uuid references juego.personaje,
-  voto text not null check (voto in ('condena','absolucion')), primary key (acusacion_id, jurado_id)
+  voto text check (voto in ('condena','absolucion')),          -- null = convocado, aún sin votar
+  primary key (acusacion_id, jurado_id)
 );
 
 -- ───────────── juego: gasto de IA ─────────────
@@ -182,7 +190,9 @@ create table verdad.incidente (
   id uuid primary key default gen_random_uuid(),
   autor_id uuid not null references juego.personaje, caso_id uuid unique references juego.caso,
   categoria text not null, decisiones jsonb not null, reglas_version text not null,
-  semilla text not null, compromiso text not null,              -- sha256(semilla) publicado al abrir el caso
+  semilla text not null, compromiso text not null,             -- sha256 de semilla y entrada; se publica al abrir
+  comando_id uuid not null, descubrir_en timestamptz not null, desclasificado timestamptz,
+  unique (autor_id, comando_id),
   ocurrido timestamptz not null default now()
 );
 create table verdad.rastro (
@@ -196,21 +206,34 @@ create trigger incidente_inmutable before delete or truncate on verdad.incidente
   for each statement execute function juego.solo_anexar();
 
 -- El caso solo se activa con todas las plazas obligatorias cubiertas.
-create function juego.ocupar_plaza(p_plaza uuid, p_personaje uuid) returns boolean
+create function juego.ocupar_plaza(p_plaza uuid, p_personaje uuid,
+  p_ahora timestamptz default now(), p_periodo interval default '72 hours') returns text  -- null | ocupada | activado
 language plpgsql security definer set search_path = '' as $$
 declare v_caso uuid; v_prof text;
 begin
   select caso_id, profesion_id into v_caso, v_prof from juego.plaza where id = p_plaza;
-  perform 1 from juego.caso where id = v_caso for update;       -- serializa plazas del mismo caso
+  perform 1 from juego.caso where id = v_caso for no key update;  -- serializa plazas; no choca con las FK de eventos
   if not exists (select from juego.personaje where id = p_personaje and profesion_id = v_prof) then
     raise exception 'VR_PROFESION_NO_VALIDA';
   end if;
-  update juego.plaza set ocupante_id = p_personaje, ocupada = now() where id = p_plaza and ocupante_id is null;
-  if not found then return false; end if;
-  update juego.caso set estado='activo', activado=now(), proxima_evaluacion=now()+interval '72 hours'
+  update juego.plaza set ocupante_id = p_personaje, ocupada = p_ahora where id = p_plaza and ocupante_id is null;
+  if not found then return null; end if;
+  update juego.caso set estado='activo', activado=p_ahora, proxima_evaluacion=p_ahora+p_periodo
    where id = v_caso and estado='convocatoria'
      and not exists (select from juego.plaza where caso_id=v_caso and obligatoria and ocupante_id is null);
-  return true;
+  return case when found then 'activado' else 'ocupada' end;
+end $$;
+
+-- El motor de verdad abre el expediente sin poder escribir en las tablas del juego.
+create sequence juego.caso_numero;
+create function juego.abrir_caso(p_categoria text, p_lugar text, p_tick bigint, p_dificultad int, p_plazas text[])
+returns table (caso_id uuid, codigo text) language plpgsql security definer set search_path = '' as $$
+begin
+  insert into juego.caso as c (codigo, categoria, lugar_id, tick_apertura, dificultad)
+   values ('VR-' || lpad(nextval('juego.caso_numero')::text, 4, '0'), p_categoria, p_lugar, p_tick, p_dificultad)
+   returning c.id, c.codigo into caso_id, codigo;
+  insert into juego.plaza (caso_id, profesion_id) select abrir_caso.caso_id, unnest(p_plazas);
+  return next;
 end $$;
 
 -- Reserva atómica: o cabe en el tope o no hay llamada.
@@ -234,8 +257,10 @@ grant select, insert, update on all tables in schema juego to vr_juego;
 revoke update on juego.evento, juego.evento_testigo from vr_juego;
 grant select, insert on juego.evento to vr_verdad;
 grant select on juego.lugar, juego.personaje, juego.caso to vr_verdad;
-grant select, insert, update on all tables in schema verdad to vr_verdad;
+grant select, insert on all tables in schema verdad to vr_verdad;
+grant update (cautela) on verdad.rol_secreto to vr_verdad;
+grant update (caso_id, desclasificado) on verdad.incidente to vr_verdad;  -- autor, semilla y decisiones son inmutables
 grant execute on function juego.ocupar_plaza, juego.ia_reservar, juego.encadenar to vr_juego;
-grant execute on function juego.encadenar to vr_verdad;
+grant execute on function juego.encadenar, juego.abrir_caso to vr_verdad;
 grant select on juego.contexto_agentes to vr_agentes;
 commit;

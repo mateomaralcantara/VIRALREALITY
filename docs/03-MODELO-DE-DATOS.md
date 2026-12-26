@@ -21,10 +21,11 @@ usuario 1─1 personaje ─< evento >─ caso ─< plaza
 
 ## Invariantes comprobadas
 
-Resultado: **22 de 22**, en cinco ejecuciones seguidas.
+Resultado: **24 de 24**.
 
 - Los eventos no se pueden editar, borrar ni vaciar, tampoco como dueño de la tabla. El servidor calcula el hash e ignora el que le envíen.
 - El rol del juego y el de los agentes no pueden leer la verdad ni las cuentas.
+- Ni siquiera el motor de verdad puede cambiar al autor o un rastro ya generado.
 - Dos jugadores que piden la misma plaza a la vez: gana exactamente uno.
 - El caso se activa solo con todas las plazas obligatorias, y agenda la evaluación a 72 horas.
 - Un periodo se evalúa una vez, aunque el trabajador se reinicie.

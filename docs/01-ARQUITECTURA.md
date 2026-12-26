@@ -73,7 +73,9 @@ El estado sincronizado de Colyseus contiene **solo presencia pública**. Los dat
 | Analytics | Métricas sin identificar personas | 2 |
 | Cinema | Paquete de escenas y montaje | 5 |
 
-## Estructura del repositorio
+## Estructura objetivo del repositorio
+
+La actual, más simple, está en el [README](../README.md). Se dividirá cuando exista el cliente.
 
 ```
 apps/servidor   Colyseus, bus de comandos, trabajador
@@ -83,4 +85,4 @@ motores/*       Un paquete por motor: contrato, lógica, pruebas
 spec/           schema.sql, contratos.ts y sus comprobaciones
 ```
 
-Una prueba de arquitectura impide que un motor importe el interior de otro, y que cualquiera salvo `crime-simulation` importe el acceso a `verdad`.
+Una prueba de arquitectura, pendiente, impedirá que un motor importe el interior de otro, y que cualquiera salvo `crime-simulation` importe el acceso a `verdad`.

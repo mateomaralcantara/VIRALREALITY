@@ -18,7 +18,7 @@ insert into juego.personaje(id,usuario_id,nombre,edad_ficticia,profesion_id,luga
  (array['detective','detective','forense','ciudadano'])[g],'plaza' from generate_series(1,4) g;
 insert into juego.caso(id,codigo,categoria,lugar_id,tick_apertura,dificultad) values ('20000000-0000-0000-0000-000000000001','VR-1','sustraccion','museo',1,2);
 insert into juego.plaza(id,caso_id,profesion_id) values ('30000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','detective'),('30000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000001','forense');
-insert into verdad.incidente(autor_id,caso_id,categoria,decisiones,reglas_version,semilla,compromiso) values ('10000000-0000-0000-0000-000000000004','20000000-0000-0000-0000-000000000001','sustraccion','{}','1','s','c');
+insert into verdad.incidente(autor_id,caso_id,categoria,decisiones,reglas_version,semilla,compromiso,comando_id,descubrir_en) values ('10000000-0000-0000-0000-000000000004','20000000-0000-0000-0000-000000000001','sustraccion','{}','1','s','c',gen_random_uuid(),now());
 insert into juego.ia_presupuesto values ('dia',1000,0);"
 EV="insert into juego.evento(tipo,tick_virtual,audiencia,datos,hash_previo,hash)"
 
@@ -35,14 +35,16 @@ no "los agentes de IA no leen cuentas"          "set role vr_agentes; select * f
 no "el rol de juego no lee cuentas"             "set role vr_juego; select * from cuenta.usuario" "permission denied"
 ok "los agentes solo ven eventos públicos" a    "$(Q "set role vr_agentes; select string_agg(tipo,',') from juego.contexto_agentes")"
 ok "el rol de verdad sí lee al autor" 1         "$(Q "set role vr_verdad; select count(*) from verdad.incidente")"
-no "un comando repetido no crea dos eventos" "insert into juego.evento(tipo,tick_virtual,audiencia,comando_id,hash_previo,hash) select 'c',3,'sistema','40000000-0000-0000-0000-000000000001','','' from generate_series(1,2)" evento_comando_id_key
+no "un comando repetido no se registra dos veces" "insert into juego.comando(id,personaje_id) select '40000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001' from generate_series(1,2)" comando_pkey
+no "ni el motor de verdad cambia al autor" "set role vr_verdad; update verdad.incidente set autor_id=autor_id" "permission denied"
+no "ni altera un rastro ya generado" "set role vr_verdad; update verdad.rastro set calidad=1" "permission denied"
 no "no hay personajes menores de edad" "update juego.personaje set edad_ficticia=17" edad_ficticia_check
 no "una profesión ajena no ocupa la plaza" "set role vr_juego; select juego.ocupar_plaza('30000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000004')" VR_PROFESION
 
 # Dos detectives a la vez por la misma plaza
 P="set role vr_juego; select juego.ocupar_plaza('30000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-00000000000"
 t=$(mktemp -d); Q "${P}1')" >"$t/1" & Q "${P}2')" >"$t/2" & wait
-ok "de dos solicitudes simultáneas gana una" "f t" "$(sort "$t/1" "$t/2" | xargs)"; rm -r "$t"
+ok "de dos solicitudes simultáneas gana una" "ocupada" "$(sort "$t/1" "$t/2" | xargs)"; rm -r "$t"
 ok "con una plaza libre el caso no empieza" convocatoria "$(Q "select estado from juego.caso")"
 Q "set role vr_juego; select juego.ocupar_plaza('30000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000003')" >/dev/null
 ok "con el equipo completo empieza y agenda 72 h" "activo|t" "$(Q "select estado, proxima_evaluacion-activado = interval '72 hours' from juego.caso")"
